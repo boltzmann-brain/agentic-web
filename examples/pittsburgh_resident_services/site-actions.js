@@ -220,6 +220,109 @@ export class SiteActions {
       },
       execute: (args) => App.page.filterDirectory(args.query, args.limit),
     });
+
+    actions.register({
+      name: "list_311_service_types",
+      description: "Search all 146 submittable City of Pittsburgh 311 service types via the configured 311 relay to find the exact serviceCode (e.g. PTHL, ILGLPARK, MSSDPICKUP, CTYTREEMAINT, SNOWICE). Changes nothing.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          query: {
+            type: "string",
+            maxLength: 120,
+            description: "Keywords to filter 311 service types (e.g. 'pothole', 'parking', 'missed', 'tree').",
+          },
+        },
+      },
+      execute: (args) => PghServices.list311ServiceTypes(args.query || ""),
+    });
+
+    actions.register({
+      name: "get_311_service_questions",
+      description: "Fetch the live required and optional questions (codes, datatypes, allowed values, and conditional dependencies) for a Pittsburgh 311 serviceCode via the 311 relay. Changes nothing.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["serviceCode"],
+        properties: {
+          serviceCode: {
+            type: "string",
+            minLength: 2,
+            maxLength: 40,
+            description: "Exact Pittsburgh 311 serviceCode from list_311_service_types (e.g. 'PTHL', 'ILGLPARK').",
+          },
+        },
+      },
+      execute: (args) => PghServices.get311ServiceQuestions(args.serviceCode),
+    });
+
+    actions.register({
+      name: "submit_311_request",
+      description: "Submit a real City of Pittsburgh 311 service request (or validate with dryRun: true) for any of the 146 service types via the configured 311 relay. Irreversible when dryRun is false: always prompts the visitor to confirm before sending.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["serviceCode", "address", "answers"],
+        properties: {
+          serviceCode: {
+            type: "string",
+            minLength: 2,
+            maxLength: 40,
+            description: "Exact Pittsburgh 311 serviceCode.",
+          },
+          address: {
+            type: "string",
+            minLength: 3,
+            maxLength: 200,
+            description: "Pittsburgh street address or intersection.",
+          },
+          answers: {
+            type: "array",
+            maxItems: 30,
+            description: "List of {code, value} answers from get_311_service_questions (for multivaluelist, comma-separate values).",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["code", "value"],
+              properties: {
+                code: { type: "string", minLength: 1, maxLength: 60 },
+                value: { type: "string", minLength: 1, maxLength: 500 },
+              },
+            },
+          },
+          description: {
+            type: "string",
+            maxLength: 1000,
+            description: "Optional additional description of the issue.",
+          },
+          locationDetails: {
+            type: "string",
+            maxLength: 300,
+            description: "Optional location details.",
+          },
+          contact: {
+            type: "object",
+            additionalProperties: false,
+            description: "Optional contact info (omit for anonymous submission).",
+            properties: {
+              firstName: { type: "string", maxLength: 80 },
+              lastName: { type: "string", maxLength: 80 },
+              email: { type: "string", maxLength: 120 },
+              phone: { type: "string", maxLength: 30 },
+            },
+          },
+          dryRun: {
+            type: "boolean",
+            description: "If true, validate address, GIS layers, and answers without submitting a live ticket.",
+          },
+        },
+      },
+      execute: (args) => App.page.submit311Request(args),
+    });
   }
 }
 

@@ -1,0 +1,599 @@
+// Generic Pittsburgh 311 Salesforce Aura / Visualforce client (all 146+ submittable types).
+// Uses only standard Web Fetch API so it runs identically in Node 22+ and Cloudflare Workers.
+// Ported from /Users/lhl/git/311-parking/report_parking.py and generalized across all service codes.
+
+const BASE_URL = "https://pittsburghpa.my.site.com";
+const SITE_URL = `${BASE_URL}/311/s/`;
+const VF_PAGE_URL = `${BASE_URL}/311/Incap311CZ__esriMapVF`;
+const AURA_URL = `${BASE_URL}/311/s/sfsites/aura`;
+const APEX_REMOTE_URL = `${BASE_URL}/311/apexremote`;
+const USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+function extractBalancedJson(text, start) {
+  if (start < 0 || start >= text.length || text[start] !== "{") {
+    throw new Error("Could not locate JSON object in Visualforce response.");
+  }
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+  }
+  throw new Error("Unterminated JSON object in Visualforce response.");
+}
+
+function decodeAuraPayload(raw) {
+  let text = String(raw || "").trim();
+  if (text.startsWith("*/")) {
+    text = text.slice(2);
+  }
+  if (text.endsWith("/*ERROR*/")) {
+    text = text.slice(0, -"/*ERROR*/".length);
+  }
+  return JSON.parse(text);
+}
+
+function chooseBestAddressSuggestion(records) {
+  const parcelPattern = /^\d+-[A-Z0-9]+-\d+\s*,/i;
+  const nonParcel = records.find((r) => !parcelPattern.test(String(r.address || "").trim()));
+  return nonParcel || records[0];
+}
+
+function normalizePhone(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) {
+    digits = digits.slice(1);
+  }
+  if (digits.length !== 10) {
+    throw new Error(`Phone number must contain 10 digits (got "${phone}"). Example: 412-555-1234`);
+  }
+  return `+1 (${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
+}
+
+export function evaluateDependency(dependencies, answers) {
+  if (!dependencies || !Array.isArray(dependencies.conditions) || !dependencies.conditions.length) {
+    return true;
+  }
+  const clause = String(dependencies.clause || "AND").toUpperCase();
+  const check = (cond) => {
+    const actual = answers[cond.attribute];
+    const op = String(cond.op || "eq").toLowerCase();
+    const expected = cond.value;
+    if (op === "eq") {
+      return Array.isArray(actual) ? actual.includes(expected) : actual === expected;
+    }
+    if (op === "neq") {
+      return Array.isArray(actual) ? !actual.includes(expected) : actual !== expected;
+    }
+    if (op === "in") {
+      const list = Array.isArray(expected) ? expected : [expected];
+      return Array.isArray(actual) ? actual.some((v) => list.includes(v)) : list.includes(actual);
+    }
+    return true;
+  };
+  return clause === "OR"
+    ? dependencies.conditions.some(check)
+    : dependencies.conditions.every(check);
+}
+
+export class Pgh311Client {
+  constructor(fetcher = fetch) {
+    this.fetcher = fetcher;
+    this.cookies = new Map();
+    this.requestCounter = 0;
+    this.auraContext = null;
+    this.vfContext = null;
+  }
+
+  _cookieHeader() {
+    if (!this.cookies.size) {
+      return "";
+    }
+    return Array.from(this.cookies.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; ");
+  }
+
+  _captureCookies(response) {
+    const rawList = typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : (response.headers.get("set-cookie") ? [response.headers.get("set-cookie")] : []);
+    for (const raw of rawList) {
+      const first = String(raw || "").split(";")[0];
+      const eq = first.indexOf("=");
+      if (eq > 0) {
+        const name = first.slice(0, eq).trim();
+        const value = first.slice(eq + 1).trim();
+        if (name) {
+          this.cookies.set(name, value);
+        }
+      }
+    }
+  }
+
+  async _fetchText(url, init = {}) {
+    const headers = {
+      "User-Agent": USER_AGENT,
+      ...(init.headers || {}),
+    };
+    const cookie = this._cookieHeader();
+    if (cookie) {
+      headers.Cookie = cookie;
+    }
+    const response = await this.fetcher(url, {
+      ...init,
+      headers,
+      redirect: "follow",
+    });
+    this._captureCookies(response);
+    const text = await response.text();
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} from ${url}: ${text.slice(0, 300)}`);
+    }
+    return text;
+  }
+
+  async bootstrap() {
+    const html = await this._fetchText(SITE_URL);
+    const match = html.match(/sfsites\/l\/([^/]+)\/resources\.js/);
+    if (!match) {
+      throw new Error("Could not extract Salesforce Aura bootstrap context from PGH 311.");
+    }
+    const rawContext = JSON.parse(decodeURIComponent(match[1]));
+    this.auraContext = {
+      mode: rawContext.mode,
+      fwuid: rawContext.fwuid,
+      app: rawContext.app,
+      loaded: rawContext.loaded,
+      dn: [],
+      globals: {},
+      uad: true,
+    };
+
+    const vfHtml = await this._fetchText(VF_PAGE_URL);
+    const marker = "Visualforce.remoting.Manager.add(new $VFRM.RemotingProviderImpl(";
+    const idx = vfHtml.indexOf(marker);
+    if (idx < 0) {
+      throw new Error("Could not extract Visualforce remoting context from PGH 311.");
+    }
+    const provider = JSON.parse(extractBalancedJson(vfHtml, vfHtml.indexOf("{", idx)));
+    const action = provider.actions["Incap311CZ.Base311CZ_JSOperationWrapper"].ms[0];
+    this.vfContext = {
+      csrf: action.csrf,
+      vid: provider.vf.vid,
+      ns: action.ns,
+      ver: Number(action.ver),
+      authorization: action.authorization,
+    };
+  }
+
+  async _ensureBootstrapped() {
+    if (!this.auraContext || !this.vfContext) {
+      await this.bootstrap();
+    }
+  }
+
+  async auraRemote(wrapperMethod, remoteMethod, params) {
+    await this._ensureBootstrapped();
+    this.requestCounter += 1;
+    const message = {
+      actions: [
+        {
+          id: `${this.requestCounter};a`,
+          descriptor: "aura://ApexActionController/ACTION$execute",
+          callingDescriptor: "UNKNOWN",
+          params: {
+            namespace: "Incap311CZ",
+            classname: "Base311CZ_Service_Wrapper",
+            method: wrapperMethod,
+            params: {
+              method: remoteMethod,
+              params: JSON.stringify(params),
+            },
+            cacheable: false,
+            isContinuation: false,
+          },
+        },
+      ],
+    };
+    const body = new URLSearchParams({
+      message: JSON.stringify(message),
+      "aura.context": JSON.stringify(this.auraContext),
+      "aura.pageURI": "/311/s/",
+      "aura.token": "null",
+    }).toString();
+
+    const raw = await this._fetchText(
+      `${AURA_URL}?r=${this.requestCounter}&aura.ApexAction.execute=1`,
+      {
+        method: "POST",
+        body,
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          Origin: BASE_URL,
+          Referer: SITE_URL,
+          "X-SFDC-LDS-Endpoints": `ApexActionController.execute:Base311CZ_Service_Wrapper.${wrapperMethod}`,
+        },
+      },
+    );
+    const response = decodeAuraPayload(raw);
+    if (!response.actions || !response.actions.length) {
+      const msg = response.exceptionMessage || JSON.stringify(response).slice(0, 300);
+      throw new Error(`Aura request failed: ${msg}`);
+    }
+    const action = response.actions[0];
+    if (action.state !== "SUCCESS") {
+      const errs = (action.error || []).map((e) => (typeof e === "object" ? e.message : String(e)));
+      throw new Error(`${remoteMethod} failed: ${errs.join("; ") || "Unknown Aura error"}`);
+    }
+    const val = action.returnValue?.returnValue;
+    if (typeof val === "string") {
+      try {
+        return JSON.parse(val);
+      } catch {
+        return val;
+      }
+    }
+    return val;
+  }
+
+  async vfRemote(remoteMethod, params) {
+    await this._ensureBootstrapped();
+    const body = JSON.stringify({
+      action: "Incap311CZ.Base311CZ_JSOperationWrapper",
+      method: "handleRemote",
+      data: [remoteMethod, JSON.stringify(params)],
+      type: "rpc",
+      tid: 2,
+      ctx: this.vfContext,
+    });
+    const raw = await this._fetchText(APEX_REMOTE_URL, {
+      method: "POST",
+      body,
+      headers: {
+        "Content-Type": "application/json",
+        Origin: BASE_URL,
+        Referer: VF_PAGE_URL,
+      },
+    });
+    const parsed = JSON.parse(raw);
+    const result = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (!result || result.statusCode !== 200) {
+      throw new Error(`Visualforce ${remoteMethod} failed: ${JSON.stringify(result).slice(0, 300)}`);
+    }
+    return typeof result.result === "string" ? JSON.parse(result.result) : result.result;
+  }
+
+  async listServiceTypes(query = "") {
+    const all = await this.auraRemote("handleRemote", "getServiceTypes", [{ language: "EN" }]);
+    const submittable = (Array.isArray(all) ? all : [])
+      .filter((t) => !(t.definitions && t.definitions.view_only_sr))
+      .map((t) => ({
+        serviceCode: t.service_code,
+        serviceName: t.service_name,
+        description: t.description || "",
+        keywords: t.keywords || "",
+        group: t.group || null,
+      }));
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) {
+      return { ok: true, total: submittable.length, services: submittable };
+    }
+    const words = q.split(/\s+/).filter(Boolean);
+    const filtered = submittable.filter((s) => {
+      const hay = `${s.serviceCode} ${s.serviceName} ${s.description} ${s.keywords}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+    return { ok: true, query: q, total: filtered.length, services: filtered.slice(0, 25) };
+  }
+
+  async getServiceQuestions(serviceCode) {
+    const code = String(serviceCode || "").trim().toUpperCase();
+    if (!code) {
+      return { ok: false, field: "serviceCode", reason: "Provide a Pittsburgh 311 serviceCode (e.g. PTHL, ILGLPARK, MSSDPICKUP)." };
+    }
+    const svc = await this.auraRemote("handleRemoteWithoutCache", "getServiceTypeByCode", [
+      { serviceCode: code, for_status: false, language: "EN" },
+    ]);
+    if (!svc || typeof svc !== "object" || !svc.service_code) {
+      return { ok: false, field: "serviceCode", reason: `Unknown Pittsburgh 311 service code "${code}".` };
+    }
+    const questions = (svc.attributes || []).map((a) => ({
+      code: a.code,
+      description: a.description || "",
+      datatype: a.datatype || "string",
+      required: Boolean(a.required),
+      order: a.order ?? 0,
+      defaultAnswer: a.default_answer ?? null,
+      values: (a.values || []).map((v) => v.key),
+      dependencies: a.dependencies || null,
+    }));
+    questions.sort((a, b) => a.order - b.order);
+    return {
+      ok: true,
+      serviceCode: svc.service_code,
+      serviceName: svc.service_name,
+      description: svc.description || "",
+      questions,
+    };
+  }
+
+  async submitServiceRequest({
+    serviceCode,
+    address,
+    answers = {},
+    description = "",
+    locationDetails = "",
+    contact = {},
+    dryRun = false,
+  }) {
+    const code = String(serviceCode || "").trim().toUpperCase();
+    const cleanAddress = String(address || "").trim();
+    if (!code) {
+      return { ok: false, field: "serviceCode", reason: "Provide a valid 311 serviceCode." };
+    }
+    if (cleanAddress.length < 3) {
+      return { ok: false, field: "address", reason: "Provide a Pittsburgh street address or intersection." };
+    }
+
+    const svcInfo = await this.getServiceQuestions(code);
+    if (!svcInfo.ok) {
+      return svcInfo;
+    }
+
+    // Validate active questions & enum values
+    const normalizedAnswers = {};
+    const missing = [];
+    for (const q of svcInfo.questions) {
+      const isActive = evaluateDependency(q.dependencies, { ...answers, ...normalizedAnswers });
+      if (!isActive) {
+        continue;
+      }
+      let val = answers[q.code];
+      if (val === undefined || val === null || val === "") {
+        if (q.defaultAnswer !== null && q.defaultAnswer !== "") {
+          val = q.defaultAnswer;
+        } else if (q.required) {
+          missing.push({
+            code: q.code,
+            description: q.description,
+            datatype: q.datatype,
+            values: q.values,
+          });
+          continue;
+        } else {
+          continue;
+        }
+      }
+      if (q.values.length > 0) {
+        if (q.datatype === "multivaluelist") {
+          const arr = Array.isArray(val) ? val : [String(val)];
+          const invalid = arr.filter((v) => !q.values.includes(v));
+          if (invalid.length) {
+            return {
+              ok: false,
+              field: `answers.${q.code}`,
+              reason: `Invalid option(s) for "${q.description}" (${q.code}): ${invalid.join(", ")}. Allowed: ${q.values.join(", ")}.`,
+            };
+          }
+          normalizedAnswers[q.code] = arr.join(",");
+        } else {
+          const strVal = String(val);
+          if (!q.values.includes(strVal)) {
+            return {
+              ok: false,
+              field: `answers.${q.code}`,
+              reason: `Invalid option for "${q.description}" (${q.code}): "${strVal}". Allowed: ${q.values.join(", ")}.`,
+            };
+          }
+          normalizedAnswers[q.code] = strVal;
+        }
+      } else {
+        normalizedAnswers[q.code] = String(val);
+      }
+    }
+
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        field: "answers",
+        reason: `Missing required 311 question answer(s) for ${svcInfo.serviceName} (${code}): ${missing.map((m) => `${m.code} ("${m.description}")`).join("; ")}.`,
+        missingQuestions: missing,
+      };
+    }
+
+    // Contact formatting (optional; anonymous if empty)
+    const directContact = {};
+    const hasContact = Boolean(contact?.firstName || contact?.lastName || contact?.email || contact?.phone);
+    if (contact?.firstName) {
+      directContact.first_name = String(contact.firstName).trim();
+    }
+    if (contact?.lastName || hasContact) {
+      directContact.last_name = String(contact?.lastName || "Resident").trim();
+    }
+    if (contact?.email) {
+      directContact.email = String(contact.email).trim();
+    }
+    if (contact?.phone) {
+      try {
+        directContact.phone = normalizePhone(contact.phone);
+      } catch (err) {
+        return { ok: false, field: "contact.phone", reason: err.message };
+      }
+    }
+
+    // Address resolution + GIS layer check
+    const rawAddresses = await this.vfRemote("fetchAddress", [
+      {
+        location_endpoint: null,
+        address_string: cleanAddress,
+        magic_key: null,
+        language: "EN",
+      },
+    ]);
+    const candidates = (Array.isArray(rawAddresses) ? rawAddresses : []).filter((r) => r && r.address);
+    if (!candidates.length) {
+      return {
+        ok: false,
+        field: "address",
+        reason: `PGH 311 could not match the address "${cleanAddress}". Try a street number and name such as "414 Grant St".`,
+      };
+    }
+    const chosen = chooseBestAddressSuggestion(candidates);
+    await this.auraRemote("handleRemote", "getgeolayers", [
+      {
+        location_endpoint: null,
+        lat: String(chosen.lat),
+        lng: String(chosen.long),
+        language: "EN",
+        additionalOpParams: chosen,
+      },
+    ]);
+
+    const settings = await this.auraRemote("handleRemote", "get311Settings", [{}]);
+    let originIp = null;
+    if (String(settings?.Capture_IP || "").toLowerCase() === "true") {
+      try {
+        const commUrl = String(settings.Community_Url || `${BASE_URL}/311`)
+          .replace("/s/", "/")
+          .replace(/\/+$/, "");
+        originIp = JSON.parse(await this._fetchText(`${commUrl}/services/apexrest/Incap311CZ/userip`));
+      } catch {
+        originIp = null;
+      }
+    }
+
+    const state = {
+      attribute: normalizedAnswers,
+      service_code: svcInfo.serviceCode,
+      language: "EN",
+      reported_lat: Number(chosen.lat),
+      reported_lng: Number(chosen.long),
+      address_string: chosen.address,
+      Dynamic_Questions: [],
+      contact: directContact,
+      user_consent: false,
+      consent_message: "",
+    };
+    if (originIp) {
+      state.origin_ip = String(originIp);
+    }
+    if (locationDetails) {
+      state.address_details = String(locationDetails).trim();
+    }
+    if (description) {
+      state.description = String(description).trim();
+    }
+
+    if (dryRun) {
+      return {
+        ok: true,
+        dryRun: true,
+        submitted: false,
+        serviceCode: svcInfo.serviceCode,
+        serviceName: svcInfo.serviceName,
+        matchedAddress: chosen.address,
+        anonymous: !hasContact,
+        statePreview: state,
+        note: "Dry run validated address, GIS layers, and all required 311 questions without submitting to Pittsburgh 311.",
+      };
+    }
+
+    let created = await this.auraRemote("handleRemoteWithoutCache", "createServiceRequest", [state]);
+    if (created === "QueryException") {
+      created = await this.auraRemote("handleRemoteWithoutCache", "createServiceRequestNew", [state]);
+    }
+    if (typeof created === "string") {
+      created = JSON.parse(created);
+    }
+    const record = Array.isArray(created) ? created[0] : created;
+    const confirmationNumber =
+      record?.service_request_id || record?.caseNumber || record?.CaseNumber || null;
+
+    return {
+      ok: true,
+      dryRun: false,
+      submitted: true,
+      serviceCode: svcInfo.serviceCode,
+      serviceName: svcInfo.serviceName,
+      matchedAddress: chosen.address,
+      anonymous: !hasContact,
+      confirmationNumber,
+      expectedResolutionDate: record?.expected_datetime || record?.expectedResolutionDate || null,
+      rawResponse: record,
+    };
+  }
+}
+
+export async function handleRelayRequest(request) {
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Content-Type": "application/json; charset=utf-8",
+  };
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "");
+
+  try {
+    if (request.method === "GET" && (path === "/api/311/health" || path === "/health")) {
+      return new Response(JSON.stringify({ ok: true, service: "pgh-311-relay" }), {
+        status: 200,
+        headers: corsHeaders,
+      });
+    }
+
+    const client = new Pgh311Client();
+
+    if (request.method === "GET" && path === "/api/311/services") {
+      const q = url.searchParams.get("q") || "";
+      const data = await client.listServiceTypes(q);
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    const svcMatch = path.match(/^\/api\/311\/services\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "GET" && svcMatch) {
+      const data = await client.getServiceQuestions(svcMatch[1]);
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    if (request.method === "POST" && path === "/api/311/submit") {
+      const payload = await request.json();
+      const data = await client.submitServiceRequest(payload || {});
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    return new Response(JSON.stringify({ ok: false, reason: "Not found" }), {
+      status: 404,
+      headers: corsHeaders,
+    });
+  } catch (err) {
+    return new Response(
+      JSON.stringify({ ok: false, reason: `PGH 311 relay error: ${err.message}` }),
+      { status: 502, headers: corsHeaders },
+    );
+  }
+}

@@ -81,7 +81,10 @@
       "check_ada_parking",
       "check_snow_treatment",
       "show_address_on_page",
-      "filter_service_directory"
+      "filter_service_directory",
+      "list_311_service_types",
+      "get_311_service_questions",
+      "submit_311_request"
     ]
   }
 }

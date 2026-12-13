@@ -411,4 +411,104 @@ export class PghServices {
       note: "Treatment indicates anti-icing or deicing material application on City-owned streets. State, County, and private roads are treated by their respective agencies.",
     };
   }
+
+  static relayUrlOverride = null;
+
+  static getRelayUrl() {
+    if (PghServices.relayUrlOverride !== null) {
+      return PghServices.relayUrlOverride;
+    }
+    if (typeof window !== "undefined") {
+      try {
+        const saved = window.localStorage?.getItem("pgh311_relay_url");
+        if (saved && saved.trim()) {
+          return saved.trim().replace(/\/+$/, "");
+        }
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+      const host = window.location?.hostname || "";
+      if (host === "localhost" || host === "127.0.0.1") {
+        return "http://127.0.0.1:8311";
+      }
+    }
+    return "";
+  }
+
+  static setRelayUrl(url) {
+    const clean = String(url || "").trim().replace(/\/+$/, "");
+    PghServices.relayUrlOverride = clean;
+    if (typeof window !== "undefined") {
+      try {
+        if (clean) {
+          window.localStorage?.setItem("pgh311_relay_url", clean);
+        } else {
+          window.localStorage?.removeItem("pgh311_relay_url");
+        }
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+    return clean;
+  }
+
+  static _missingRelayResult() {
+    return {
+      ok: false,
+      reason: "No Pittsburgh 311 relay URL is configured. Start the local relay (`node server/pgh311-relay.mjs`) or enter your deployed Cloudflare Worker relay URL in the Live 311 Submission Relay section, or submit directly at https://pittsburghpa.my.site.com/311/.",
+    };
+  }
+
+  static async _relayFetch(path, init = {}) {
+    const base = PghServices.getRelayUrl();
+    if (!base) {
+      return PghServices._missingRelayResult();
+    }
+    const fetcher = PghServices.customFetcher || fetch;
+    const options = { credentials: "omit", ...init };
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      options.signal = AbortSignal.timeout(25000);
+    }
+    try {
+      const response = await fetcher(`${base}${path}`, options);
+      const data = await response.json();
+      return data;
+    } catch (err) {
+      return {
+        ok: false,
+        reason: `Could not reach the Pittsburgh 311 relay at ${base} (${err.message}). Verify the relay is running or submit directly at ${OFFICIAL_LINKS.portal311}.`,
+      };
+    }
+  }
+
+  static async list311ServiceTypes(query = "") {
+    const q = encodeURIComponent(String(query || "").trim());
+    return PghServices._relayFetch(`/api/311/services${q ? `?q=${q}` : ""}`);
+  }
+
+  static async get311ServiceQuestions(serviceCode) {
+    const code = encodeURIComponent(String(serviceCode || "").trim().toUpperCase());
+    if (!code) {
+      return { ok: false, field: "serviceCode", reason: "Provide a Pittsburgh 311 serviceCode (e.g. PTHL, ILGLPARK, MSSDPICKUP)." };
+    }
+    return PghServices._relayFetch(`/api/311/services/${code}`);
+  }
+
+  static async submit311Request(payload) {
+    const body = { ...(payload || {}) };
+    if (Array.isArray(body.answers)) {
+      const map = {};
+      for (const item of body.answers) {
+        if (item && item.code) {
+          map[String(item.code)] = String(item.value ?? "");
+        }
+      }
+      body.answers = map;
+    }
+    return PghServices._relayFetch("/api/311/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
 }

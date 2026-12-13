@@ -1,9 +1,26 @@
 // Mounts the open agentic browser runtime in the Pittsburgh Resident Services page.
 export class AssistantMount {
-  static GREETING = "Ask me about City of Pittsburgh Resident Services — 311, trash & recycling schedules, live address GIS lookups, street trees, ADA parking, snow treatment, food programs, pets, or community programs. I can also populate the address lookup panel or filter the directory on this page.";
+  static GREETING = "Ask me about City of Pittsburgh Resident Services — 311 (all 146 request types), trash & recycling schedules, live address GIS lookups, street trees, ADA parking, snow treatment, food programs, pets, or community programs.";
 
-  // All page actions are read-only or undoable panel updates; no irreversible actions exist on this companion site.
-  static DIALOGS = {};
+  // Irreversible actions (real 311 submissions) always open a confirmation dialog before running.
+  static DIALOGS = {
+    submit_311_request: {
+      title: (args) => (args.dryRun
+        ? `Validate 311 dry run (${args.serviceCode})?`
+        : `Submit real 311 request (${args.serviceCode}) to City of Pittsburgh?`),
+      summary: (args) => {
+        const mode = args.dryRun
+          ? "Dry run (validation only — will NOT submit a ticket)"
+          : "LIVE submission to City of Pittsburgh 311";
+        const who = args.contact?.email || args.contact?.phone
+          ? `${args.contact.firstName || ""} ${args.contact.lastName || "Resident"} (${args.contact.email || args.contact.phone})`.trim()
+          : "Anonymous";
+        return `${mode} · Address: ${args.address} · Contact: ${who}`;
+      },
+      confirmLabel: (args) => (args.dryRun ? "Run dry-run validation" : "Submit to Pittsburgh 311"),
+      cancelLabel: "Cancel",
+    },
+  };
 
   static async start() {
     const status = document.querySelector("#assistant-status");

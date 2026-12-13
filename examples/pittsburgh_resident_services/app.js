@@ -10,6 +10,7 @@ export class App {
     this.lastLookup = null;
     this.lastSearchQuery = "";
     this.lastSearchCount = 0;
+    this.last311Submission = null;
     this.bindEvents();
   }
 
@@ -44,6 +45,35 @@ export class App {
         await this.filterDirectory(input ? input.value : "");
       });
     }
+
+    const relayInput = document.getElementById("pgh311-relay-url");
+    if (relayInput && !relayInput.value) {
+      relayInput.value = PghServices.getRelayUrl();
+    }
+    const relayForm = document.getElementById("pgh311-relay-form");
+    if (relayForm) {
+      relayForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const input = document.getElementById("pgh311-relay-url");
+        const statusEl = document.getElementById("pgh311-relay-status");
+        const url = PghServices.setRelayUrl(input ? input.value : "");
+        if (!url) {
+          if (statusEl) {
+            statusEl.textContent = "311 relay cleared.";
+          }
+          return;
+        }
+        if (statusEl) {
+          statusEl.textContent = `Testing 311 relay at ${url}...`;
+        }
+        const check = await PghServices._relayFetch("/api/311/health");
+        if (statusEl) {
+          statusEl.textContent = check.ok
+            ? `Connected to Pittsburgh 311 relay at ${url}.`
+            : check.reason;
+        }
+      });
+    }
   }
 
   getPageState() {
@@ -75,6 +105,8 @@ export class App {
       activeDirectoryFilter: this.lastSearchQuery
         ? { query: this.lastSearchQuery, matchCount: this.lastSearchCount }
         : null,
+      relay311Configured: Boolean(PghServices.getRelayUrl()),
+      last311Submission: this.last311Submission ? { ...this.last311Submission } : null,
     };
   }
 
@@ -193,6 +225,52 @@ export class App {
     container.textContent = result.results
       .map((item) => `${item.title} — ${item.url}\n${item.excerpt}`)
       .join("\n\n");
+  }
+
+  async submit311Request(payload) {
+    const result = await PghServices.submit311Request(payload);
+    if (result.ok) {
+      this.panelVersion += 1;
+      this.last311Submission = {
+        serviceCode: result.serviceCode,
+        serviceName: result.serviceName,
+        matchedAddress: result.matchedAddress,
+        dryRun: Boolean(result.dryRun),
+        submitted: Boolean(result.submitted),
+        confirmationNumber: result.confirmationNumber || null,
+        expectedResolutionDate: result.expectedResolutionDate || null,
+      };
+      this.render311Submission(result);
+    }
+    return result;
+  }
+
+  render311Submission(result) {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const outEl = document.getElementById("pgh311-last-submission");
+    if (!outEl) {
+      return;
+    }
+    if (!result || !result.ok) {
+      outEl.textContent = result?.reason || "No 311 request submitted in this session yet.";
+      return;
+    }
+    outEl.textContent = result.dryRun
+      ? [
+          `Mode: Dry run (validated only — NOT submitted to Pittsburgh 311)`,
+          `Service: ${result.serviceName} (${result.serviceCode})`,
+          `Matched Address: ${result.matchedAddress}`,
+          `Anonymous: ${result.anonymous ? "Yes" : "No"}`,
+        ].join("\n")
+      : [
+          `Mode: SUBMITTED to City of Pittsburgh 311`,
+          `Confirmation #: ${result.confirmationNumber || "Pending"}`,
+          `Service: ${result.serviceName} (${result.serviceCode})`,
+          `Matched Address: ${result.matchedAddress}`,
+          `Expected Resolution: ${result.expectedResolutionDate || "See confirmation email"}`,
+        ].join("\n");
   }
 }
 

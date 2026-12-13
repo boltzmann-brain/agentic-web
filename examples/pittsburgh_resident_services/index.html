@@ -132,6 +132,25 @@
         </article>
       </div>
     </section>
+
+    <section id="live-311" class="card" aria-labelledby="live-311-heading">
+      <h2 id="live-311-heading">Live Pittsburgh 311 Submission Relay (All 146 Service Types)</h2>
+      <p class="section-intro">
+        Pittsburgh's Salesforce 311 backend blocks direct cross-origin browser requests. Connect a local relay
+        (<code>node server/pgh311-relay.mjs</code> on <code>http://127.0.0.1:8311</code>) or a deployed Cloudflare Worker
+        (<code>server/cloudflare-worker.js</code>) so the assistant can discover required questions and submit real 311 requests
+        for any of the 146 City service types after your explicit confirmation.
+      </p>
+      <form id="pgh311-relay-form" class="inline-form">
+        <label for="pgh311-relay-url">311 Relay Base URL</label>
+        <div class="input-row">
+          <input id="pgh311-relay-url" name="relayUrl" type="url" placeholder="http://127.0.0.1:8311 or https://pgh-311-relay.<your-subdomain>.workers.dev" maxlength="200">
+          <button type="submit">Save &amp; Test Relay</button>
+        </div>
+      </form>
+      <p id="pgh311-relay-status" class="status-line" role="status" aria-live="polite"></p>
+      <pre id="pgh311-last-submission" class="output-box">No 311 request submitted in this session yet.</pre>
+    </section>
   </main>
 
   <footer class="site-footer">

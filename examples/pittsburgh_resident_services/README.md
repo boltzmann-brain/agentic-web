@@ -18,6 +18,22 @@ Open `http://127.0.0.1:8080/`, expand **⚙ AI model settings**, and configure y
 
 Your chat messages and the public City data the assistant reads are sent to the AI provider you select. On `localhost`/`127.0.0.1`, saved keys are also stored in a host cookie; use a key with a low spending limit, and when finished delete the saved setup under **Advanced settings (optional)** and close the tab.
 
+## Live Pittsburgh 311 Submission Relay (All 146 Service Types)
+
+Pittsburgh's official Salesforce 311 backend (`pittsburghpa.my.site.com/311/`) does not send CORS headers for third-party browser origins. This bundle includes a zero-dependency generic 311 relay supporting all 146 submittable Pittsburgh 311 service types (dynamic service search, live required question lookup, dry-run validation, and real ticket submission with confirmation numbers):
+
+**Run locally:**
+```shell
+node examples/pittsburgh_resident_services/server/pgh311-relay.mjs --port 8311
+```
+When serving the site on `localhost`/`127.0.0.1`, it connects to `http://127.0.0.1:8311` automatically.
+
+**Deploy publicly as a Cloudflare Worker:**
+```shell
+npx wrangler deploy examples/pittsburgh_resident_services/server/cloudflare-worker.js --name pgh-311-relay
+```
+Then paste the `https://pgh-311-relay.<your-subdomain>.workers.dev` URL into the **Live Pittsburgh 311 Submission Relay** box on the site.
+
 ## Standalone Export / Static Hosting
 
 This folder is completely self-contained. To deploy it anywhere (GitHub Pages, Netlify, Cloudflare Pages, Vercel, S3/CloudFront), copy `examples/pittsburgh_resident_services/` as your site root. The included `_headers` file configures `Access-Control-Allow-Origin: *` on the 6 public JSON discovery/network artifacts and the required CSP on `/runtime/sandbox-worker.js`.

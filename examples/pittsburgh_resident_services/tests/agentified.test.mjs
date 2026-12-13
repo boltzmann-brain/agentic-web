@@ -427,3 +427,100 @@ test("bridge shares all 6 public read actions with every peer origin and exclude
   assert.equal(receipt.status, "succeeded");
   assert.equal(receipt.result.inCityLimits, true);
 });
+
+test("live 311 relay actions discover services/questions and gate submit_311_request behind irreversible confirmation", async () => {
+  const { evaluateDependency } = await import("../server/pgh311-client.mjs");
+  assert.equal(
+    evaluateDependency(
+      { clause: "OR", conditions: [{ attribute: "01PL-MISSPUTYPE", op: "eq", value: "Refuse" }] },
+      { "01PL-MISSPUTYPE": "Refuse" },
+    ),
+    true,
+  );
+  assert.equal(
+    evaluateDependency(
+      { clause: "OR", conditions: [{ attribute: "01PL-MISSPUTYPE", op: "eq", value: "Refuse" }] },
+      { "01PL-MISSPUTYPE": "Recycling" },
+    ),
+    false,
+  );
+
+  let submitPostCount = 0;
+  PghServices.setRelayUrl("http://127.0.0.1:8311");
+  PghServices.setFetcher(async (url, init) => {
+    if (url.endsWith("/api/311/services?q=pothole")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          total: 1,
+          services: [{ serviceCode: "PTHL", serviceName: "Potholes" }],
+        }),
+      };
+    }
+    if (url.endsWith("/api/311/services/PTHL")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          serviceCode: "PTHL",
+          serviceName: "Potholes",
+          questions: [{ code: "01PL-PTHLSURFC", required: true, values: ["Asphalt", "Concrete"] }],
+        }),
+      };
+    }
+    if (url.endsWith("/api/311/submit") && init?.method === "POST") {
+      submitPostCount += 1;
+      const body = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          dryRun: Boolean(body.dryRun),
+          submitted: !body.dryRun,
+          serviceCode: body.serviceCode,
+          serviceName: "Potholes",
+          matchedAddress: "414 GRANT ST, 15219",
+          confirmationNumber: body.dryRun ? null : "26-00999999",
+          anonymous: true,
+        }),
+      };
+    }
+    throw new Error(`Unexpected relay URL: ${url}`);
+  });
+
+  const registry = PghSiteTest.registry();
+  const listRes = await PghSiteTest.runAction(registry, "list_311_service_types", { query: "pothole" });
+  assert.equal(listRes.result.ok, true);
+  assert.equal(listRes.result.services[0].serviceCode, "PTHL");
+
+  const qRes = await PghSiteTest.runAction(registry, "get_311_service_questions", { serviceCode: "PTHL" });
+  assert.equal(qRes.result.ok, true);
+  assert.equal(qRes.result.questions[0].code, "01PL-PTHLSURFC");
+
+  // Declining confirmation must cancel submit_311_request without posting to relay
+  const plan = registry.prepare({
+    kind: "action",
+    action: PghSiteTest.ref(registry, "submit_311_request"),
+    arguments: {
+      serviceCode: "PTHL",
+      address: "414 Grant St",
+      answers: [{ code: "01PL-PTHLSURFC", value: "Asphalt" }],
+      dryRun: false,
+    },
+  });
+  const cancelled = await registry.execute(plan, async () => false, "test-decline-311");
+  assert.equal(cancelled, null);
+  assert.equal(submitPostCount, 0);
+
+  // Approving confirmation submits and updates page receipt
+  const approved = await registry.execute(plan, async () => true, "test-approve-311");
+  assert.equal(approved[0].status, "succeeded");
+  assert.equal(approved[0].result.confirmationNumber, "26-00999999");
+  assert.equal(submitPostCount, 1);
+  assert.equal(App.page.getPageState().last311Submission.confirmationNumber, "26-00999999");
+  PghServices.setRelayUrl("");
+});
