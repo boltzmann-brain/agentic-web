@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pittsburgh Resident Services — Open Agentic Website</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="emergency-bar" role="region" aria-label="Emergency notice">
+    <strong>Emergency?</strong> Dial <strong>911</strong> immediately. For non-emergency City of Pittsburgh services, dial <strong>311</strong> or <strong>412-255-2621</strong>. For 24/7 food, shelter, or crisis support, dial <strong>2-1-1</strong> or visit <a href="https://bigburgh.com/" target="_blank" rel="noopener noreferrer">BigBurgh.com</a>.
+  </div>
+
+  <header class="site-header">
+    <div class="container">
+      <p class="eyebrow">Open Agentic Web Companion · MVP Profile 0.3</p>
+      <h1>City of Pittsburgh Resident Services</h1>
+      <p class="lead">
+        An open, browser-executed agentic companion covering all 11 sections of
+        <a href="https://www.pittsburghpa.gov/Resident-Services" target="_blank" rel="noopener noreferrer">pittsburghpa.gov/Resident-Services</a>,
+        paired with live City of Pittsburgh GIS lookups for addresses, trash/recycling divisions, street trees, ADA parking signs, and winter snow treatment.
+      </p>
+      <nav class="quick-nav" aria-label="Page sections">
+        <a href="#assistant">Ask the Assistant</a>
+        <a href="#address-lookup">Address &amp; GIS Lookup</a>
+        <a href="#services-directory">Resident Services Directory</a>
+        <a href="#draft-311">311 Draft Builder</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="assistant" class="card assistant-card" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Ask the Pittsburgh Resident Services Assistant</h2>
+      <p class="section-intro">
+        Ask about trash &amp; recycling schedules, snow removal, potholes, street trees, ADA accommodations, food programs, dog licenses, community programs, or prepare a 311 request draft.
+        The assistant runs in your browser using your chosen AI provider (OpenRouter by default, with Otari, DeepInfra, OpenAI, Anthropic, and custom routers supported). Your messages and the public City data it reads are sent to the AI provider you select.
+      </p>
+      <p id="assistant-status" class="status-line" role="status" aria-live="polite">Loading assistant...</p>
+      <div id="agent-app" class="ns-composed-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+
+    <section id="address-lookup" class="card" aria-labelledby="lookup-heading">
+      <h2 id="lookup-heading">Live City of Pittsburgh Address &amp; Jurisdiction Lookup</h2>
+      <p class="section-intro">
+        Queries the City of Pittsburgh's official public GIS server directly from your browser to check City limits, neighborhood, council district, police zone, water service area, DPW/DOMI divisions, and Environmental Services recycling division.
+      </p>
+      <form id="address-lookup-form" class="inline-form">
+        <label for="address-input">Pittsburgh street address</label>
+        <div class="input-row">
+          <input id="address-input" name="address" type="text" placeholder="e.g., 414 Grant St" maxlength="200" required>
+          <button type="submit">Look Up Address</button>
+        </div>
+      </form>
+      <p id="lookup-status" class="status-line" role="status" aria-live="polite"></p>
+      <pre id="lookup-results" class="output-box">Enter a Pittsburgh street address to see live jurisdiction and division details.</pre>
+    </section>
+
+    <section id="services-directory" class="card" aria-labelledby="directory-heading">
+      <h2 id="directory-heading">Resident Services Directory (All 11 Sections)</h2>
+      <form id="directory-search-form" class="inline-form">
+        <label for="directory-search-input">Search Resident Services snapshot (42 pages, crawled 2026-12-13)</label>
+        <div class="input-row">
+          <input id="directory-search-input" name="query" type="search" placeholder="Search recycling, snow, dog license, food, ADA, trees..." maxlength="200" required>
+          <button type="submit">Search</button>
+        </div>
+      </form>
+      <pre id="directory-search-results" class="output-box">Search above or browse official links below.</pre>
+
+      <div class="service-grid">
+        <article class="service-tile">
+          <h3>311 Response Center</h3>
+          <p>Non-emergency City requests. Dial 311 or 412-255-2621, or submit online for a tracking ticket.</p>
+          <a href="https://pittsburghpa.my.site.com/311/" target="_blank" rel="noopener noreferrer">Submit a 311 Request ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Trash &amp; Recycling</h3>
+          <p>Weekly refuse, bi-weekly bag-free recycling, bulk pickup, yard debris, e-waste &amp; battery drop-offs.</p>
+          <a href="https://pgh.st/" target="_blank" rel="noopener noreferrer">Exact Pickup Day (PGH.ST) ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Snow Removal</h3>
+          <p>Deicing/anti-icing, road ownership map, winter updates, and live Snow Plow Tracker v2.0.</p>
+          <a href="https://pittsburgh.plowtracker.com/" target="_blank" rel="noopener noreferrer">Snow Plow Tracker ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Road Maintenance</h3>
+          <p>Potholes, street paving schedule, traffic calming, and DOMI road safety programs.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Road-Maintenance" target="_blank" rel="noopener noreferrer">Road Maintenance ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>ADA &amp; Disability Rights</h3>
+          <p>Accommodations, Title II grievances, accessible parking signs, and Disability Resources Center.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Americans-with-Disabilities-Act-ADA-Disability-Rights" target="_blank" rel="noopener noreferrer">ADA Resources ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Food Programs</h3>
+          <p>CitiParks After-School (CACFP), Summer GrubUp, Senior Lunch, Farmers Markets, and BigBurgh.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Food-Programs" target="_blank" rel="noopener noreferrer">Food Programs ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Pets &amp; Animals</h3>
+          <p>Bureau of Animal Care &amp; Control and City of Pittsburgh dog licensing requirements.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Pets-Animals" target="_blank" rel="noopener noreferrer">Pets &amp; Animals ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Community Programming</h3>
+          <p>Snow Angels, City Cuts lawn care, Love Your Block mini-grants, and Civic Leadership Academy.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Community-Programming" target="_blank" rel="noopener noreferrer">Community Programs ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Immigrant &amp; Refugee Affairs</h3>
+          <p>Welcoming Pittsburgh initiatives and multilingual access to City resident services.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Immigrant-and-Refugee-Affairs" target="_blank" rel="noopener noreferrer">Welcoming Pittsburgh ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>Tree Resources</h3>
+          <p>Forestry Division, City street tree inventory, tree planting, and requesting tree work.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/Tree-Resources" target="_blank" rel="noopener noreferrer">Tree Resources ↗</a>
+        </article>
+        <article class="service-tile">
+          <h3>A – Z: Frequently Visited</h3>
+          <p>Quick alphabetical index to Pittsburgh's most frequently visited resident pages.</p>
+          <a href="https://www.pittsburghpa.gov/Resident-Services/A-Z-Frequently-Visited" target="_blank" rel="noopener noreferrer">A – Z Directory ↗</a>
+        </article>
+      </div>
+    </section>
+
+    <section id="draft-311" class="card" aria-labelledby="draft-heading">
+      <h2 id="draft-heading">311 Non-Emergency Request Draft Builder (Local Only)</h2>
+      <p class="section-intro">
+        Prepare a structured 311 request locally in your browser before submitting it on the official
+        <a href="https://pittsburghpa.my.site.com/311/" target="_blank" rel="noopener noreferrer">City of Pittsburgh 311 Portal</a>
+        or calling <strong>311 / 412-255-2621</strong>. This companion site never submits forms to the City on your behalf.
+      </p>
+      <form id="draft-311-form" class="stacked-form">
+        <label for="draft-category">Service category</label>
+        <select id="draft-category" name="category" required>
+          <option value="pothole">Pothole / Street Maintenance</option>
+          <option value="missed-pickup">Missed Trash or Recycling Pickup</option>
+          <option value="tree-work">City Street Tree Work / Fallen Limb</option>
+          <option value="snow-ice">Snow / Ice Street Treatment</option>
+          <option value="ada-parking-sign">Accessible Parking Sign Request or Removal</option>
+          <option value="animal-control">Animal Care &amp; Control (Non-Emergency)</option>
+          <option value="illegal-dumping">Illegal Dumping / Environmental Enforcement</option>
+          <option value="park-maintenance">Park, Playground, or City Steps Maintenance</option>
+          <option value="general-311">General Non-Emergency City Inquiry</option>
+        </select>
+
+        <label for="draft-address">Location (street address or intersection)</label>
+        <input id="draft-address" name="address" type="text" placeholder="e.g., 414 Grant St" maxlength="200" required>
+
+        <label for="draft-details">Issue details</label>
+        <textarea id="draft-details" name="details" rows="3" maxlength="1000" placeholder="Describe the non-emergency issue clearly (location, size, date observed)..." required></textarea>
+
+        <label class="checkbox-label">
+          <input id="draft-anonymous" name="anonymous" type="checkbox">
+          Plan to submit anonymously (no tracking response needed)
+        </label>
+
+        <div class="button-row">
+          <button type="submit">Save Local Draft</button>
+          <button id="clear-draft-btn" type="button" class="secondary-btn">Clear Draft</button>
+        </div>
+      </form>
+      <p id="draft-error" class="error-line" role="alert"></p>
+      <pre id="draft-311-preview" class="output-box">No 311 draft prepared yet.</pre>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        Unofficial open agentic companion for <a href="https://www.pittsburghpa.gov/Resident-Services" target="_blank" rel="noopener noreferrer">City of Pittsburgh Resident Services</a>.
+        City-County Building: 414 Grant Street, Pittsburgh, PA 15219 (ADA Entrance: Ross Street) · 412-255-2621.
+      </p>
+      <p>
+        Public agent artifacts:
+        <a href="agent-manifest.json">agent-manifest.json</a> ·
+        <a href="pittsburgh_resident_services.network.json">pittsburgh_resident_services.network.json</a> ·
+        <a href="links.json">links.json</a>
+      </p>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+  <script type="module" src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+{
+  "brand": "Pittsburgh Resident Services Assistant",
+  "networks": [
+    {
+      "name": "pittsburgh_resident_services",
+      "front_man": "pittsburgh_services_guide",
+      "hocon": "./pittsburgh_resident_services.network.json",
+      "description": "Ask about City of Pittsburgh Resident Services, run live City GIS address lookups (recycling division, street trees, ADA parking, snow treatment), or draft a local 311 request.",
+      "tags": [
+        "agentified-website",
+        "civic",
+        "pittsburgh",
+        "resident-services"
+      ],
+      "sample_queries": [
+        "What recycling division, council district, and neighborhood is 414 Grant St in, and when are its next recycling weeks?",
+        "What free youth food programs and 24/7 low-barrier food resources are available in Pittsburgh?",
+        "Draft a local 311 request for a large pothole at 414 Grant St in the right lane.",
+        "Are there any ADA accessible parking signs or city street trees near 414 Grant St?",
+        "Can you submit this 311 ticket to the City for me and pay my dog license fee?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://openrouter.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://openrouter.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Self-contained local agents and public City of Pittsburgh GIS/snapshot reads only; callable by any peer site."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "pittsburgh_resident_services",
+    "front_man": "pittsburgh_services_guide",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1f2937"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "pittsburgh_resident_services",
+        "front_man": "pittsburgh_services_guide",
+        "aliases": [
+          "pittsburgh_resident_services",
+          "pittsburgh_services_guide"
+        ],
+        "url": "pittsburgh_resident_services"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_portal_state",
+      "search_site_content",
+      "get_site_records",
+      "lookup_address_services",
+      "check_nearby_trees",
+      "check_ada_parking",
+      "check_snow_treatment",
+      "prepare_311_draft"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "pittsburgh_resident_services"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

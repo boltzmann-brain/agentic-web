@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "pittsburgh_resident_services",
+      "front_man": "pittsburgh_services_guide",
+      "aliases": [
+        "pittsburgh_resident_services",
+        "pittsburgh_services_guide"
+      ],
+      "url": "pittsburgh_resident_services"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}
