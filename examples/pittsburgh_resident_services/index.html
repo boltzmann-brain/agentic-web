@@ -24,7 +24,7 @@
         <a href="#assistant">Ask the Assistant</a>
         <a href="#address-lookup">Address &amp; GIS Lookup</a>
         <a href="#services-directory">Resident Services Directory</a>
-        <a href="#draft-311">311 Draft Builder</a>
+        <a href="https://pittsburghpa.my.site.com/311/" target="_blank" rel="noopener noreferrer">Official 311 Portal ↗</a>
       </nav>
     </div>
   </header>
@@ -33,8 +33,8 @@
     <section id="assistant" class="card assistant-card" aria-labelledby="assistant-heading">
       <h2 id="assistant-heading">Ask the Pittsburgh Resident Services Assistant</h2>
       <p class="section-intro">
-        Ask about trash &amp; recycling schedules, snow removal, potholes, street trees, ADA accommodations, food programs, dog licenses, community programs, or prepare a 311 request draft.
-        The assistant runs in your browser using your chosen AI provider (OpenRouter by default, with Otari, DeepInfra, OpenAI, Anthropic, and custom routers supported). Your messages and the public City data it reads are sent to the AI provider you select.
+        Ask about trash &amp; recycling schedules, snow removal, potholes, street trees, ADA accommodations, food programs, dog licenses, or community programs. The assistant can also populate the live GIS address panel and filter the directory below.
+        It runs in your browser using your chosen AI provider (OpenRouter by default, with Otari, DeepInfra, OpenAI, Anthropic, and custom routers supported). Your messages and the public City data it reads are sent to the AI provider you select.
       </p>
       <p id="assistant-status" class="status-line" role="status" aria-live="polite">Loading assistant...</p>
       <div id="agent-app" class="ns-composed-app">
@@ -131,47 +131,6 @@
           <a href="https://www.pittsburghpa.gov/Resident-Services/A-Z-Frequently-Visited" target="_blank" rel="noopener noreferrer">A – Z Directory ↗</a>
         </article>
       </div>
-    </section>
-
-    <section id="draft-311" class="card" aria-labelledby="draft-heading">
-      <h2 id="draft-heading">311 Non-Emergency Request Draft Builder (Local Only)</h2>
-      <p class="section-intro">
-        Prepare a structured 311 request locally in your browser before submitting it on the official
-        <a href="https://pittsburghpa.my.site.com/311/" target="_blank" rel="noopener noreferrer">City of Pittsburgh 311 Portal</a>
-        or calling <strong>311 / 412-255-2621</strong>. This companion site never submits forms to the City on your behalf.
-      </p>
-      <form id="draft-311-form" class="stacked-form">
-        <label for="draft-category">Service category</label>
-        <select id="draft-category" name="category" required>
-          <option value="pothole">Pothole / Street Maintenance</option>
-          <option value="missed-pickup">Missed Trash or Recycling Pickup</option>
-          <option value="tree-work">City Street Tree Work / Fallen Limb</option>
-          <option value="snow-ice">Snow / Ice Street Treatment</option>
-          <option value="ada-parking-sign">Accessible Parking Sign Request or Removal</option>
-          <option value="animal-control">Animal Care &amp; Control (Non-Emergency)</option>
-          <option value="illegal-dumping">Illegal Dumping / Environmental Enforcement</option>
-          <option value="park-maintenance">Park, Playground, or City Steps Maintenance</option>
-          <option value="general-311">General Non-Emergency City Inquiry</option>
-        </select>
-
-        <label for="draft-address">Location (street address or intersection)</label>
-        <input id="draft-address" name="address" type="text" placeholder="e.g., 414 Grant St" maxlength="200" required>
-
-        <label for="draft-details">Issue details</label>
-        <textarea id="draft-details" name="details" rows="3" maxlength="1000" placeholder="Describe the non-emergency issue clearly (location, size, date observed)..." required></textarea>
-
-        <label class="checkbox-label">
-          <input id="draft-anonymous" name="anonymous" type="checkbox">
-          Plan to submit anonymously (no tracking response needed)
-        </label>
-
-        <div class="button-row">
-          <button type="submit">Save Local Draft</button>
-          <button id="clear-draft-btn" type="button" class="secondary-btn">Clear Draft</button>
-        </div>
-      </form>
-      <p id="draft-error" class="error-line" role="alert"></p>
-      <pre id="draft-311-preview" class="output-box">No 311 draft prepared yet.</pre>
     </section>
   </main>
 

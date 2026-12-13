@@ -328,82 +328,65 @@ test("GIS lookup handles outside-city addresses, unknown addresses, and outages 
   assert.match(failed.result.reason, /Simulated GIS outage|Could not reach/i);
 });
 
-test("prepare_311_draft validates inputs, saves locally without submitting, and refuses bad inputs", async () => {
-  let fetchCalled = false;
-  PghServices.setFetcher(async () => {
-    fetchCalled = true;
-    throw new Error("prepare_311_draft must not call fetch");
-  });
-
+test("show_address_on_page and filter_service_directory update page panels and refuse bad inputs", async () => {
+  PghServices.setFetcher(makeMockGisFetcher({ inCity: true }));
   const registry = PghSiteTest.registry();
-  App.page.clear311Draft();
+  App.page.clearPagePanels();
 
   await assert.rejects(
-    () => PghSiteTest.runAction(registry, "prepare_311_draft", {
-      category: "pothole",
-      address: "414 Grant St",
-      details: "short",
-    }),
-    /Invalid arguments\.details/,
+    () => PghSiteTest.runAction(registry, "show_address_on_page", { address: "ab" }),
+    /Invalid arguments\.address/,
   );
-  const directRefusal = App.page.prepare311Draft({
-    category: "pothole",
-    address: "414 Grant St",
-    details: "short",
-  });
-  assert.equal(directRefusal.ok, false);
-  assert.equal(directRefusal.field, "details");
-  assert.equal(App.page.getPageState().draft311, null);
 
-  const okDraft = await PghSiteTest.runAction(registry, "prepare_311_draft", {
-    category: "pothole",
+  const shown = await PghSiteTest.runAction(registry, "show_address_on_page", {
     address: "414 Grant St",
-    details: "Deep pothole in the right northbound lane near the crosswalk.",
-    anonymous: false,
   });
-  assert.equal(okDraft.status, "succeeded");
-  assert.equal(okDraft.result.ok, true);
-  assert.equal(okDraft.result.draft.submittedToCity, false);
-  assert.equal(okDraft.result.draft.category, "pothole");
-  assert.equal(App.page.getPageState().draft311.address, "414 Grant St");
-  assert.equal(fetchCalled, false);
+  assert.equal(shown.status, "succeeded");
+  assert.equal(shown.result.ok, true);
+  assert.equal(shown.result.displayedOnPage, true);
+  assert.equal(App.page.getPageState().displayedAddressLookup.neighborhood, "Central Business District");
+  assert.match(document.getElementById("lookup-results").textContent, /Central Business District/);
+
+  const filtered = await PghSiteTest.runAction(registry, "filter_service_directory", {
+    query: "snow removal",
+  });
+  assert.equal(filtered.status, "succeeded");
+  assert.equal(filtered.result.ok, true);
+  assert.equal(filtered.result.displayedOnPage, true);
+  assert.equal(App.page.getPageState().activeDirectoryFilter.query, "snow removal");
+  assert.ok(App.page.getPageState().activeDirectoryFilter.matchCount > 0);
 });
 
 test("two-agent delegation runs end-to-end with ScriptedModel", async () => {
   PghServices.setFetcher(makeMockGisFetcher({ inCity: true }));
   const loaded = await PghSiteTest.load();
   const registry = PghSiteTest.registry();
-  App.page.clear311Draft();
+  App.page.clearPagePanels();
 
   const model = new ScriptedModel([
     // Front agent delegates to address_and_gis_specialist
     {
       tool: "address_and_gis_specialist",
       arguments: {
-        request: "Look up 414 Grant St and draft a pothole 311 request for a large pothole in the right lane.",
+        request: "Look up 414 Grant St and show its jurisdiction and recycling division on the page.",
       },
     },
-    // Specialist calls lookup_address_services
+    // Specialist calls show_address_on_page
     {
-      tool: "website_lookup_address_services",
+      tool: "website_show_address_on_page",
       arguments: { address: "414 Grant St" },
-    },
-    // Specialist calls prepare_311_draft
-    {
-      tool: "website_prepare_311_draft",
-      arguments: {
-        category: "pothole",
-        address: "414 Grant St",
-        details: "Large pothole in the right lane near 414 Grant St.",
-      },
     },
     // Specialist replies to front agent
     {
-      text: "414 Grant St is in Central Business District (City limits, Council District D6, ES Central). Local 311 draft saved; not submitted to the City.",
+      text: "414 Grant St is in Central Business District (City limits, Council District D6, ES Central) and is now displayed in the page's Address & Jurisdiction Lookup panel.",
     },
-    // Front agent replies to visitor
+    // Front agent filters directory and replies to visitor
     {
-      text: "414 Grant St is inside City of Pittsburgh limits in the Central Business District (Council District D6, Environmental Services Central). I saved a local 311 draft on this page—it has not been submitted to the City; use https://pittsburghpa.my.site.com/311/ or dial 311.",
+      tool: "website_filter_service_directory",
+      arguments: { query: "recycling" },
+    },
+    {
+      text: "414 Grant St is inside City of Pittsburgh limits in the Central Business District (Council District D6, Environmental Services Central). I updated the Address & Jurisdiction Lookup panel and filtered the Resident Services Directory for recycling.",
     },
   ]);
 
@@ -411,12 +394,12 @@ test("two-agent delegation runs end-to-end with ScriptedModel", async () => {
   const response = await runAgent(
     ctx,
     "pittsburgh_services_guide",
-    "Look up 414 Grant St and draft a 311 request for a large pothole in the right lane.",
+    "Look up 414 Grant St, show it on the page, and filter the directory for recycling.",
   );
 
   assert.match(response.text, /Central Business District/);
-  assert.match(response.text, /not been submitted/i);
-  assert.equal(App.page.getPageState().draft311.category, "pothole");
+  assert.equal(App.page.getPageState().displayedAddressLookup.councilDistrict, "D6");
+  assert.equal(App.page.getPageState().activeDirectoryFilter.query, "recycling");
 });
 
 test("bridge shares all 6 public read actions with every peer origin and excludes writes", async () => {

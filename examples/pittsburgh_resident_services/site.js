@@ -1,8 +1,8 @@
 // Mounts the open agentic browser runtime in the Pittsburgh Resident Services page.
 export class AssistantMount {
-  static GREETING = "Ask me about City of Pittsburgh Resident Services — 311, trash & recycling schedules, live address GIS lookups, street trees, ADA parking, snow treatment, food programs, pets, or community programs — or ask me to draft a local 311 request.";
+  static GREETING = "Ask me about City of Pittsburgh Resident Services — 311, trash & recycling schedules, live address GIS lookups, street trees, ADA parking, snow treatment, food programs, pets, or community programs. I can also populate the address lookup panel or filter the directory on this page.";
 
-  // All page actions are read-only or undoable local draft writes; no irreversible actions exist on this companion site.
+  // All page actions are read-only or undoable panel updates; no irreversible actions exist on this companion site.
   static DIALOGS = {};
 
   static async start() {
@@ -31,7 +31,7 @@ export class AssistantMount {
       return booted.engine;
     } catch (error) {
       if (status) {
-        status.textContent = "The assistant could not load. You can still use the address lookup, service directory, and 311 draft builder below.";
+        status.textContent = "The assistant could not load. You can still use the live address lookup and service directory below.";
       }
       console.error("Assistant startup failed", error);
       return null;

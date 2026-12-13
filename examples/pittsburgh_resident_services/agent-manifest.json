@@ -5,7 +5,7 @@
       "name": "pittsburgh_resident_services",
       "front_man": "pittsburgh_services_guide",
       "hocon": "./pittsburgh_resident_services.network.json",
-      "description": "Ask about City of Pittsburgh Resident Services, run live City GIS address lookups (recycling division, street trees, ADA parking, snow treatment), or draft a local 311 request.",
+      "description": "Ask about City of Pittsburgh Resident Services, run live City GIS address lookups (recycling division, street trees, ADA parking, snow treatment), and interact with the page's address panel and service directory.",
       "tags": [
         "agentified-website",
         "civic",
@@ -13,11 +13,11 @@
         "resident-services"
       ],
       "sample_queries": [
-        "What recycling division, council district, and neighborhood is 414 Grant St in, and when are its next recycling weeks?",
+        "Look up 414 Grant St and show its recycling division, council district, and neighborhood on the page.",
         "What free youth food programs and 24/7 low-barrier food resources are available in Pittsburgh?",
-        "Draft a local 311 request for a large pothole at 414 Grant St in the right lane.",
+        "Filter the service directory on this page for snow removal and winter road treatment.",
         "Are there any ADA accessible parking signs or city street trees near 414 Grant St?",
-        "Can you submit this 311 ticket to the City for me and pay my dog license fee?"
+        "Can you submit a 311 ticket to the City for me and pay my dog license fee?"
       ]
     }
   ],
@@ -80,7 +80,8 @@
       "check_nearby_trees",
       "check_ada_parking",
       "check_snow_treatment",
-      "prepare_311_draft"
+      "show_address_on_page",
+      "filter_service_directory"
     ]
   }
 }

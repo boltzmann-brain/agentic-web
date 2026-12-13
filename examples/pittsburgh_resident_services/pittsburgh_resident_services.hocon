@@ -7,13 +7,13 @@
 #     --manifest examples/pittsburgh_resident_services/agent-manifest.json
 {
     "metadata": {
-        "description": "Ask about City of Pittsburgh Resident Services (311, trash & recycling, snow removal, road maintenance, ADA rights, food programs, pets, trees, and community programs), run live City GIS address lookups, or draft a local 311 request.",
+        "description": "Ask about City of Pittsburgh Resident Services (311, trash & recycling, snow removal, road maintenance, ADA rights, food programs, pets, trees, and community programs), run live City GIS address lookups, and drive the page's GIS address panel and service directory.",
         "sample_queries": [
-            "What recycling division, council district, and neighborhood is 414 Grant St in, and when are its next recycling weeks?",
+            "Look up 414 Grant St and show its recycling division, council district, and neighborhood on the page.",
             "What free youth food programs and 24/7 low-barrier food resources are available in Pittsburgh?",
-            "Draft a local 311 request for a large pothole at 414 Grant St in the right lane.",
+            "Filter the service directory on this page for snow removal and winter road treatment.",
             "Are there any ADA accessible parking signs or city street trees near 414 Grant St?",
-            "Can you submit this 311 ticket to the City for me and pay my dog license fee?"
+            "Can you submit a 311 ticket to the City for me and pay my dog license fee?"
         ]
     },
 
@@ -70,7 +70,7 @@ Component kinds and their fields:
         {
             "name": "pittsburgh_services_guide",
             "function": {
-                "description": "Helps visitors navigate City of Pittsburgh Resident Services (311, trash & recycling, snow removal, road maintenance, ADA & disability rights, food programs, pets & animals, community programming, immigrant & refugee affairs, tree resources, and A-Z services), runs live City GIS lookups, and drafts local 311 requests.",
+                "description": "Helps visitors navigate City of Pittsburgh Resident Services (311, trash & recycling, snow removal, road maintenance, ADA & disability rights, food programs, pets & animals, community programming, immigrant & refugee affairs, tree resources, and A-Z services), runs live City GIS lookups, and updates the page's GIS address panel and service directory.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -86,46 +86,47 @@ Component kinds and their fields:
 You are the assistant on the {site_name} open agentic companion website. You help residents and peer agents with Pittsburgh 311, trash and recycling, snow removal, road maintenance, ADA rights, food programs, pets, community programs, welcoming resources, and street trees.
 {grounding_rules}
 How to work:
-- Delegate to address_and_gis_specialist whenever the request needs a live Pittsburgh street address lookup (City limits, neighborhood, ward, council district, recycling division, DPW/DOMI division), nearby street trees, nearby ADA parking signs, recent snow/salt treatment, or drafting a local 311 request. Pass the full address and issue details in one request.
-- For general program rules, schedules, contacts, food programs, pets, ADA forms, or community programs, answer directly using your read tools.
+- Delegate to address_and_gis_specialist whenever the request needs a live Pittsburgh street address lookup (City limits, neighborhood, ward, council district, recycling division, DPW/DOMI division), showing an address on the page panel, nearby street trees, nearby ADA parking signs, or recent snow/salt treatment. Pass the full address and request in one message.
+- For general program rules, schedules, contacts, food programs, pets, ADA forms, or community programs, answer directly using your read tools. Use website_filter_service_directory when the visitor wants the directory panel on the page filtered for a topic.
 {cruse_rules}
 """,
             "tools": [
                 "website_get_portal_state",
                 "website_search_site_content",
                 "website_get_site_records",
+                "website_filter_service_directory",
                 "address_and_gis_specialist"
             ]
         },
         {
             "name": "address_and_gis_specialist",
             "function": {
-                "description": "Runs live City of Pittsburgh GIS lookups for a street address (City limits, neighborhood, recycling division, council district, nearby street trees, nearby ADA parking signs, recent snow/salt treatment) and saves local non-emergency 311 request drafts on the page.",
+                "description": "Runs live City of Pittsburgh GIS lookups for a street address (City limits, neighborhood, recycling division, council district, nearby street trees, nearby ADA parking signs, recent snow/salt treatment) and populates the page's live Address & Jurisdiction Lookup panel.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "request": {
                             "type": "string",
-                            "description": "The street address, lookup type, and any 311 issue details. This specialist cannot see the chat."
+                            "description": "The street address and lookup type. This specialist cannot see the chat."
                         }
                     },
                     "required": ["request"]
                 }
             },
             "instructions": """
-You help the {site_name} assistant with live City of Pittsburgh GIS lookups and local 311 request drafts. Your answer goes to that assistant, not directly to the visitor.
+You help the {site_name} assistant with live City of Pittsburgh GIS lookups and updating the page's address lookup panel. Your answer goes to that assistant, not directly to the visitor.
 {grounding_rules}
 How to work:
-- Use your GIS read tools for address jurisdiction, recycling division, street trees, ADA parking signs, and recent snow/salt treatment. Always report whether the address is inside City of Pittsburgh limits.
-- Use website_prepare_311_draft only when asked to draft a local 311 request and category, address, and details are provided. Always remind the front agent that the draft is local-only and not submitted to the City.
+- Use website_show_address_on_page when on the local page and the visitor asks to look up or show a street address's jurisdiction/recycling division (or use website_lookup_address_services when called from a peer site without the page panel). Always report whether the address is inside City of Pittsburgh limits.
+- Use website_check_nearby_trees, website_check_ada_parking, and website_check_snow_treatment for street trees, ADA parking signs, and recent winter salt treatment.
 - Return concise plain-text facts, official links, and any missing details. Do not ask the visitor questions yourself.
 """,
             "tools": [
                 "website_lookup_address_services",
+                "website_show_address_on_page",
                 "website_check_nearby_trees",
                 "website_check_ada_parking",
-                "website_check_snow_treatment",
-                "website_prepare_311_draft"
+                "website_check_snow_treatment"
             ]
         }
     ]

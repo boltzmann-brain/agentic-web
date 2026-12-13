@@ -17,7 +17,7 @@ export class SiteActions {
   static registerActions(actions) {
     actions.register({
       name: "get_portal_state",
-      description: "Read today's date, official Pittsburgh Resident Services links, emergency notice, and the visitor's current local 311 draft. Changes nothing.",
+      description: "Read today's date, official Pittsburgh Resident Services links, emergency notice, the currently displayed address lookup, and the active directory filter on this page. Changes nothing.",
       effect: "read",
       inputSchema: {
         type: "object",
@@ -176,38 +176,49 @@ export class SiteActions {
     });
 
     actions.register({
-      name: "prepare_311_draft",
-      description: "Save a local non-emergency 311 request draft on the page so the visitor can copy it into the official City 311 portal or read it when calling 311. Does NOT submit anything to the City. Call only when the visitor asks to draft a 311 request.",
+      name: "show_address_on_page",
+      description: "Run a live City of Pittsburgh GIS lookup for a street address AND display the City-limits, neighborhood, council district, recycling division, and DPW/DOMI results in the Address & Jurisdiction Lookup panel on the page.",
       effect: "write",
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["category", "address", "details"],
+        required: ["address"],
         properties: {
-          category: {
-            type: "string",
-            enum: App.VALID_311_CATEGORIES,
-            description: "311 service category id.",
-          },
           address: {
             type: "string",
             minLength: 3,
             maxLength: 200,
-            description: "Street address or intersection in Pittsburgh.",
-          },
-          details: {
-            type: "string",
-            minLength: 10,
-            maxLength: 1000,
-            description: "Clear description of the non-emergency issue.",
-          },
-          anonymous: {
-            type: "boolean",
-            description: "True if the visitor plans to submit anonymously without a response.",
+            description: "Pittsburgh street address to look up and display on the page.",
           },
         },
       },
-      execute: (args) => App.page.prepare311Draft(args),
+      execute: (args) => App.page.showAddressOnPage(args.address),
+    });
+
+    actions.register({
+      name: "filter_service_directory",
+      description: "Filter the Resident Services Directory search box and results panel on the page for a topic so the visitor can browse matching official City pages and links directly.",
+      effect: "write",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["query"],
+        properties: {
+          query: {
+            type: "string",
+            minLength: 1,
+            maxLength: 200,
+            description: "Keywords to display in the page's Resident Services Directory search panel.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 10,
+            description: "Maximum pages to display (default 5).",
+          },
+        },
+      },
+      execute: (args) => App.page.filterDirectory(args.query, args.limit),
     });
   }
 }

@@ -1,6 +1,6 @@
 # City of Pittsburgh Resident Services — Open Agentic Website
 
-A self-contained, static **Open Agentic Web (MVP Profile 0.3)** companion website covering all 11 sections of [City of Pittsburgh Resident Services](https://www.pittsburghpa.gov/Resident-Services), paired with live CORS-enabled City of Pittsburgh GIS lookups (`pghbridgis.pittsburghpa.gov`) and a local 311 non-emergency draft builder.
+A self-contained, static **Open Agentic Web (MVP Profile 0.3)** companion website covering all 11 sections of [City of Pittsburgh Resident Services](https://www.pittsburghpa.gov/Resident-Services), paired with live CORS-enabled City of Pittsburgh GIS lookups (`pghbridgis.pittsburghpa.gov`) and agent-driven page panels.
 
 ## Run Locally
 
@@ -20,14 +20,14 @@ Your chat messages and the public City data the assistant reads are sent to the 
 
 ## Standalone Export / Static Hosting
 
-This folder is completely self-contained. To deploy it anywhere (Netlify, Cloudflare Pages, GitHub Pages, Vercel, S3/CloudFront), copy `examples/pittsburgh_resident_services/` as your site root. The included `_headers` file configures `Access-Control-Allow-Origin: *` on the 6 public JSON discovery/network artifacts and the required CSP on `/runtime/sandbox-worker.js`.
+This folder is completely self-contained. To deploy it anywhere (GitHub Pages, Netlify, Cloudflare Pages, Vercel, S3/CloudFront), copy `examples/pittsburgh_resident_services/` as your site root. The included `_headers` file configures `Access-Control-Allow-Origin: *` on the 6 public JSON discovery/network artifacts and the required CSP on `/runtime/sandbox-worker.js`.
 
 ## Network & Peer Interoperability
 
 - **Network URL:** `<site-base>/pittsburgh_resident_services`
 - **Agents:**
-  - `pittsburgh_services_guide` (front agent) — general Resident Services guidance, snapshot search, structured records, CRUSE presentation, delegates address/GIS/311 work.
-  - `address_and_gis_specialist` (specialist) — live City GIS lookups (`lookup_address_services`, `check_nearby_trees`, `check_ada_parking`, `check_snow_treatment`) and local 311 draft preparation (`prepare_311_draft`).
+  - `pittsburgh_services_guide` (front agent) — general Resident Services guidance, snapshot search, structured records, filtering the page's directory panel (`filter_service_directory`), CRUSE presentation, and delegating address/GIS work.
+  - `address_and_gis_specialist` (specialist) — live City GIS lookups (`lookup_address_services`, `check_nearby_trees`, `check_ada_parking`, `check_snow_treatment`) and updating the page's live Address & Jurisdiction Lookup panel (`show_address_on_page`).
 - **Callable by every peer site:** `bridge/bridge-actions.js` shares all 6 public read-only actions (`search_site_content`, `get_site_records`, `lookup_address_services`, `check_nearby_trees`, `check_ada_parking`, `check_snow_treatment`) with `callerOrigins: ["*"]`.
 - **Self-contained:** `peer_policy.mode` is `"closed"` with `allowed_peers: []`.
 
