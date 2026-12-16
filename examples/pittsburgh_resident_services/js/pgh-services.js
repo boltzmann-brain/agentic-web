@@ -511,4 +511,52 @@ export class PghServices {
       body: JSON.stringify(body),
     });
   }
+
+  static async check311TicketStatus(serviceRequestId) {
+    const id = encodeURIComponent(String(serviceRequestId || "").trim());
+    if (!id) {
+      return { ok: false, field: "serviceRequestId", reason: "Provide a Pittsburgh 311 ticket number (e.g. 26-00000001)." };
+    }
+    return PghServices._relayFetch(`/api/311/status/${id}`);
+  }
+
+  static async upload311Photo({ filename, mimeType, base64 }) {
+    return PghServices._relayFetch("/api/311/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ filename, mimeType, base64 }),
+    });
+  }
+
+  static async checkTrashPickupDay(address, zip = "") {
+    const clean = String(address || "").trim();
+    const match = clean.match(/^(\d+)\s+(.+?)(?:,\s*(?:Pittsburgh|PA|15\d{3}).*)?$/i);
+    if (!match) {
+      return {
+        ok: false,
+        field: "address",
+        reason: `Provide a street number and name (e.g. "2131 Centre Ave"). Got "${clean}".`,
+      };
+    }
+    const house = match[1];
+    const street = match[2].trim();
+    let resolvedZip = String(zip || "").replace(/\D/g, "").slice(0, 5);
+    if (!resolvedZip) {
+      const zipInAddr = clean.match(/\b(15\d{3})\b/);
+      if (zipInAddr) {
+        resolvedZip = zipInAddr[1];
+      } else {
+        try {
+          const lookup = await PghServices.lookupAddressServices(clean);
+          if (lookup.ok && lookup.zipCode) {
+            resolvedZip = String(lookup.zipCode).replace(/\D/g, "").slice(0, 5);
+          }
+        } catch {
+          // Fall back to 0 if GIS is unavailable.
+        }
+      }
+    }
+    const params = new URLSearchParams({ house, street, zip: resolvedZip || "0" });
+    return PghServices._relayFetch(`/api/pghst/locate?${params.toString()}`);
+  }
 }

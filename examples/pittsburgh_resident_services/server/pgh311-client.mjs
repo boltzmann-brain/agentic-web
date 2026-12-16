@@ -344,6 +344,7 @@ export class Pgh311Client {
     description = "",
     locationDetails = "",
     contact = {},
+    mediaUrl = "",
     dryRun = false,
   }) {
     const code = String(serviceCode || "").trim().toUpperCase();
@@ -497,6 +498,9 @@ export class Pgh311Client {
     if (originIp) {
       state.origin_ip = String(originIp);
     }
+    if (mediaUrl) {
+      state.media_url = String(mediaUrl).trim();
+    }
     if (locationDetails) {
       state.address_details = String(locationDetails).trim();
     }
@@ -542,6 +546,146 @@ export class Pgh311Client {
       rawResponse: record,
     };
   }
+
+  async getServiceRequestStatus(serviceRequestId) {
+    const id = String(serviceRequestId || "").trim();
+    if (!id) {
+      return { ok: false, field: "serviceRequestId", reason: "Provide a Pittsburgh 311 ticket number (e.g. 26-00000001)." };
+    }
+    const raw = await this.auraRemote("handleRemoteWithoutCache", "getServiceRequest", [
+      { serviceRequestId: id, language: "EN" },
+    ]);
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const rec = list[0];
+    if (!rec || !rec.service_request_id) {
+      return { ok: false, reason: `No Pittsburgh 311 request found for ticket "${id}".` };
+    }
+    return {
+      ok: true,
+      serviceRequestId: rec.service_request_id,
+      status: rec.status || null,
+      serviceCode: rec.service_code || null,
+      serviceName: rec.service_name || null,
+      address: rec.address || null,
+      requestedDatetime: rec.requested_datetime || null,
+      expectedDatetime: rec.expected_datetime || null,
+      updatedDatetime: rec.updated_datetime || rec.last_updated_datetime || null,
+      closedDatetime: rec.closed_datetime || null,
+      canceledDatetime: rec.canceled_datetime || null,
+      cancelReason: rec.cancel_reason || null,
+      primaryDepartment: rec.primary_service_department || rec.agency_responsible || null,
+      statusNotes: rec.status_notes || null,
+      closureDetails: rec.closure_details || null,
+      serviceNotice: rec.service_notice || null,
+    };
+  }
+
+  async uploadPhoto({ filename, mimeType = "image/jpeg", base64 }) {
+    const cleanName = String(filename || "photo.jpg").trim();
+    const b64 = String(base64 || "").replace(/^data:[^;]+;base64,/, "").trim();
+    if (!b64) {
+      return { ok: false, field: "base64", reason: "Provide base64-encoded image data to upload." };
+    }
+    const uploadData = await this.auraRemote("handleRemote", "getFileUploadData", [{}]);
+    const metadata = uploadData?.custom_metadata || {};
+    const settings = metadata.FileLInk__Filelink_Setting__mdt || [];
+    const endpoints = metadata.FileLInk__File_Upload_Setting__mdt || [];
+    const endpoint = endpoints.find((e) => e.FileLInk__Is_Default__c) || endpoints[0];
+    if (!endpoint) {
+      return { ok: false, reason: "PGH 311 did not return a file upload endpoint." };
+    }
+    let apiKey = endpoint.FileLInk__API_Key__c;
+    if (!apiKey && endpoint.FileLInk__Service_JSON__c) {
+      apiKey = JSON.parse(endpoint.FileLInk__Service_JSON__c).API_Key__c;
+    }
+    const uploadUrl = endpoint.FileLInk__URL__c;
+    if (!apiKey || !uploadUrl) {
+      return { ok: false, reason: "PGH 311 returned incomplete file upload settings." };
+    }
+
+    let maxMb = 5.0;
+    const allowedExt = new Set();
+    for (const row of settings) {
+      const dev = row.DeveloperName;
+      const val = String(row.FileLInk__Value__c || "");
+      if (dev === "Citizen_Portal_Max_File_Upload_Size" || dev === "Max_File_Upload_Size") {
+        const m = val.match(/(\d+(?:\.\d+)?)\s*MB/i);
+        if (m) maxMb = Number(m[1]);
+      } else if (dev === "Citizen_Portal_Allowed_File_Extensions" || dev === "Allowed_File_Extensions") {
+        for (const ext of val.split(",")) {
+          const clean = ext.trim().toLowerCase();
+          if (clean) allowedExt.add(clean);
+        }
+      }
+    }
+
+    const binary = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    if (binary.byteLength > Math.floor(maxMb * 1024 * 1024)) {
+      return { ok: false, reason: `Photo exceeds PGH 311's ${maxMb} MB limit.` };
+    }
+    const ext = cleanName.includes(".") ? cleanName.split(".").pop().toLowerCase() : "";
+    if (allowedExt.size && ext && !allowedExt.has(ext)) {
+      return { ok: false, reason: `File type ".${ext}" is not allowed by PGH 311 (${Array.from(allowedExt).join(", ")}).` };
+    }
+
+    const form = new FormData();
+    form.append("api_key", apiKey);
+    form.append("cFile", new Blob([binary], { type: mimeType }), cleanName);
+    const res = await this.fetcher(uploadUrl, {
+      method: "POST",
+      body: form,
+      headers: {
+        "User-Agent": USER_AGENT,
+        Origin: BASE_URL,
+        Referer: SITE_URL,
+      },
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload?.public_url) {
+      return { ok: false, reason: `PGH 311 photo upload failed: ${JSON.stringify(payload).slice(0, 200)}` };
+    }
+    return { ok: true, filename: cleanName, mediaUrl: payload.public_url };
+  }
+}
+
+export async function lookupPghStPickup({ houseNumber, streetName, zip = "" }, fetcher = fetch) {
+  const num = String(houseNumber || "").trim();
+  const street = String(streetName || "").trim();
+  const cleanZip = String(zip || "").trim().replace(/\D/g, "").slice(0, 5) || "0";
+  if (!num || !street) {
+    return { ok: false, reason: "Provide both houseNumber (e.g. '2131') and streetName (e.g. 'Centre Ave')." };
+  }
+  const url = `https://pgh.st/locate/${encodeURIComponent(num)}/${encodeURIComponent(street)}/${encodeURIComponent(cleanZip)}`;
+  const res = await fetcher(url, { headers: { "User-Agent": USER_AGENT } });
+  const text = await res.text();
+  let rows;
+  try {
+    rows = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: `pgh.st did not return a JSON schedule for "${num} ${street}" (ZIP ${cleanZip}).` };
+  }
+  if (!Array.isArray(rows) || !rows.length) {
+    return {
+      ok: false,
+      reason: `pgh.st found no City curbside pickup schedule for "${num} ${street}"${cleanZip !== "0" ? ` (${cleanZip})` : ""}. Larger apartments/commercial buildings and addresses outside City limits are not served by City curbside collection.`,
+    };
+  }
+  const r = rows[0];
+  return {
+    ok: true,
+    source: "pgh.st (City of Pittsburgh DPW collection schedule)",
+    matchedAddress: `${r.number} ${r.street}, ${r.zip}`,
+    neighborhood: r.hood || null,
+    division: r.division || null,
+    nextTrashPickupDate: r.next_pickup_date || null,
+    nextTrashPickupLong: r.next_pickup_date_long || null,
+    nextRecyclingDate: r.next_recycling_date || null,
+    nextRecyclingLong: r.next_recycling_date_long || null,
+    nextYardDebrisDate: r.next_yard_date_long || r.next_yard_date || null,
+    holidayCancellation: Boolean(r.holiday_cancellation),
+    otherCancellation: Boolean(r.other_cancellation),
+    pghStUrl: "https://pgh.st/",
+  };
 }
 
 export async function handleRelayRequest(request) {
@@ -583,6 +727,27 @@ export async function handleRelayRequest(request) {
     if (request.method === "POST" && path === "/api/311/submit") {
       const payload = await request.json();
       const data = await client.submitServiceRequest(payload || {});
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    const statusMatch = path.match(/^\/api\/311\/status\/([A-Za-z0-9_-]+)$/);
+    if (request.method === "GET" && statusMatch) {
+      const data = await client.getServiceRequestStatus(statusMatch[1]);
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    if (request.method === "POST" && path === "/api/311/upload") {
+      const payload = await request.json();
+      const data = await client.uploadPhoto(payload || {});
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    if (request.method === "GET" && path === "/api/pghst/locate") {
+      const data = await lookupPghStPickup({
+        houseNumber: url.searchParams.get("house") || "",
+        streetName: url.searchParams.get("street") || "",
+        zip: url.searchParams.get("zip") || "",
+      });
       return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
     }
 

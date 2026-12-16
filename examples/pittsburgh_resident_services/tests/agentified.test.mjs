@@ -524,3 +524,91 @@ test("live 311 relay actions discover services/questions and gate submit_311_req
   assert.equal(App.page.getPageState().last311Submission.confirmationNumber, "26-00999999");
   PghServices.setRelayUrl("");
 });
+
+test("311 ticket status lookup, photo upload attachment, and pgh.st pickup day work via relay", async () => {
+  let uploadedPhoto = false;
+  let capturedMediaUrl = null;
+  PghServices.setRelayUrl("http://127.0.0.1:8311");
+  PghServices.setFetcher(async (url, init) => {
+    if (url.endsWith("/api/311/status/26-00000001")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          serviceRequestId: "26-00000001",
+          status: "closed",
+          serviceName: "Snow/Ice Removal",
+          address: "2131 CENTRE AVE, 15219",
+        }),
+      };
+    }
+    if (url.includes("/api/pghst/locate?")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          matchedAddress: "2131 CENTRE AVE, 15219",
+          nextTrashPickupDate: "12-15-2026",
+          nextRecyclingLong: "Tuesday, December 15th",
+          holidayCancellation: false,
+        }),
+      };
+    }
+    if (url.endsWith("/api/311/upload") && init?.method === "POST") {
+      uploadedPhoto = true;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, filename: "pothole.jpg", mediaUrl: "https://files.example/pothole.jpg" }),
+      };
+    }
+    if (url.endsWith("/api/311/submit") && init?.method === "POST") {
+      const body = JSON.parse(init.body);
+      capturedMediaUrl = body.mediaUrl || null;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          dryRun: false,
+          submitted: true,
+          serviceCode: body.serviceCode,
+          serviceName: "Potholes",
+          matchedAddress: "414 GRANT ST, 15219",
+          confirmationNumber: "26-00999998",
+          anonymous: true,
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  });
+
+  const registry = PghSiteTest.registry();
+  const statusRes = await PghSiteTest.runAction(registry, "check_311_ticket_status", {
+    serviceRequestId: "26-00000001",
+  });
+  assert.equal(statusRes.result.ok, true);
+  assert.equal(statusRes.result.status, "closed");
+
+  const pickupRes = await PghSiteTest.runAction(registry, "check_trash_pickup_day", {
+    address: "2131 Centre Ave, 15219",
+  });
+  assert.equal(pickupRes.result.ok, true);
+  assert.equal(pickupRes.result.nextTrashPickupDate, "12-15-2026");
+
+  // Pending page photo auto-uploads and attaches mediaUrl on approved live submit
+  App.page.pendingPhoto = { filename: "pothole.jpg", mimeType: "image/jpeg", base64: "data:image/jpeg;base64,/9j/4AAQ" };
+  const submitRes = await PghSiteTest.runAction(registry, "submit_311_request", {
+    serviceCode: "PTHL",
+    address: "414 Grant St",
+    answers: [{ code: "01PL-PTHLSURFC", value: "Asphalt" }],
+    dryRun: false,
+  });
+  assert.equal(uploadedPhoto, true);
+  assert.equal(capturedMediaUrl, "https://files.example/pothole.jpg");
+  assert.equal(submitRes.result.confirmationNumber, "26-00999998");
+  assert.equal(App.page.pendingPhoto, null);
+  PghServices.setRelayUrl("");
+});

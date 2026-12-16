@@ -11,6 +11,7 @@ export class App {
     this.lastSearchQuery = "";
     this.lastSearchCount = 0;
     this.last311Submission = null;
+    this.pendingPhoto = null;
     this.bindEvents();
   }
 
@@ -74,6 +75,39 @@ export class App {
         }
       });
     }
+
+    const photoInput = document.getElementById("pgh311-photo-input");
+    const photoClear = document.getElementById("pgh311-photo-clear");
+    const photoStatus = document.getElementById("pgh311-photo-status");
+    if (photoInput) {
+      photoInput.addEventListener("change", () => {
+        const file = photoInput.files?.[0];
+        if (!file) {
+          this.pendingPhoto = null;
+          if (photoStatus) photoStatus.textContent = "";
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          this.pendingPhoto = {
+            filename: file.name,
+            mimeType: file.type || "image/jpeg",
+            base64: String(reader.result || ""),
+          };
+          if (photoStatus) {
+            photoStatus.textContent = `Photo ready to attach: ${file.name} (${Math.round(file.size / 1024)} KB).`;
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+    if (photoClear) {
+      photoClear.addEventListener("click", () => {
+        this.pendingPhoto = null;
+        if (photoInput) photoInput.value = "";
+        if (photoStatus) photoStatus.textContent = "Photo cleared.";
+      });
+    }
   }
 
   getPageState() {
@@ -106,6 +140,7 @@ export class App {
         ? { query: this.lastSearchQuery, matchCount: this.lastSearchCount }
         : null,
       relay311Configured: Boolean(PghServices.getRelayUrl()),
+      pending311Photo: this.pendingPhoto ? this.pendingPhoto.filename : null,
       last311Submission: this.last311Submission ? { ...this.last311Submission } : null,
     };
   }
@@ -228,8 +263,19 @@ export class App {
   }
 
   async submit311Request(payload) {
-    const result = await PghServices.submit311Request(payload);
+    const req = { ...(payload || {}) };
+    if (!req.mediaUrl && this.pendingPhoto && !req.dryRun) {
+      const uploaded = await PghServices.upload311Photo(this.pendingPhoto);
+      if (!uploaded.ok) {
+        return uploaded;
+      }
+      req.mediaUrl = uploaded.mediaUrl;
+    }
+    const result = await PghServices.submit311Request(req);
     if (result.ok) {
+      if (!req.dryRun && this.pendingPhoto) {
+        this.pendingPhoto = null;
+      }
       this.panelVersion += 1;
       this.last311Submission = {
         serviceCode: result.serviceCode,
@@ -239,6 +285,7 @@ export class App {
         submitted: Boolean(result.submitted),
         confirmationNumber: result.confirmationNumber || null,
         expectedResolutionDate: result.expectedResolutionDate || null,
+        photoAttached: Boolean(req.mediaUrl),
       };
       this.render311Submission(result);
     }

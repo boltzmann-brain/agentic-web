@@ -319,9 +319,59 @@ export class SiteActions {
             type: "boolean",
             description: "If true, validate address, GIS layers, and answers without submitting a live ticket.",
           },
+          mediaUrl: {
+            type: "string",
+            maxLength: 500,
+            description: "Optional uploaded photo URL (if omitted, any photo selected on the page is uploaded automatically on live submission).",
+          },
         },
       },
       execute: (args) => App.page.submit311Request(args),
+    });
+
+    actions.register({
+      name: "check_311_ticket_status",
+      description: "Look up the live status, dates, department, and closure notes of an existing City of Pittsburgh 311 request by ticket number (e.g. '26-00000001') via the 311 relay. Changes nothing.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["serviceRequestId"],
+        properties: {
+          serviceRequestId: {
+            type: "string",
+            minLength: 4,
+            maxLength: 40,
+            description: "Pittsburgh 311 ticket number (e.g. '26-00000001').",
+          },
+        },
+      },
+      execute: (args) => PghServices.check311TicketStatus(args.serviceRequestId),
+    });
+
+    actions.register({
+      name: "check_trash_pickup_day",
+      description: "Look up the exact next trash, recycling, and yard debris pickup dates and holiday delay flags for a Pittsburgh street address via pgh.st through the 311 relay. Changes nothing.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["address"],
+        properties: {
+          address: {
+            type: "string",
+            minLength: 3,
+            maxLength: 200,
+            description: "Pittsburgh street number and name (e.g. '2131 Centre Ave').",
+          },
+          zip: {
+            type: "string",
+            maxLength: 10,
+            description: "Optional 5-digit Pittsburgh ZIP code (auto-resolved from GIS if omitted).",
+          },
+        },
+      },
+      execute: (args) => PghServices.checkTrashPickupDay(args.address, args.zip || ""),
     });
   }
 }

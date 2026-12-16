@@ -149,6 +149,14 @@
         </div>
       </form>
       <p id="pgh311-relay-status" class="status-line" role="status" aria-live="polite"></p>
+      <div class="inline-form">
+        <label for="pgh311-photo-input">Optional Photo Attachment for Next 311 Submission (JPG/PNG, max 5 MB)</label>
+        <div class="input-row">
+          <input id="pgh311-photo-input" type="file" accept="image/jpeg,image/png,image/webp">
+          <button id="pgh311-photo-clear" type="button">Clear Photo</button>
+        </div>
+      </div>
+      <p id="pgh311-photo-status" class="status-line" role="status" aria-live="polite"></p>
       <pre id="pgh311-last-submission" class="output-box">No 311 request submitted in this session yet.</pre>
     </section>
   </main>
