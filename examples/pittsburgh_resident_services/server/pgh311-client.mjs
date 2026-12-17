@@ -688,6 +688,187 @@ export async function lookupPghStPickup({ houseNumber, streetName, zip = "" }, f
   };
 }
 
+export const SURVEY123_FORMS = {
+  snow_angels_recipient: {
+    formId: "snow_angels_recipient",
+    title: "Snow Angels Recipients",
+    itemId: "3adc108eaa904fd09637adeaa190f758",
+    officialUrl: "https://survey123.arcgis.com/share/3adc108eaa904fd09637adeaa190f758",
+  },
+  snow_angels_volunteer: {
+    formId: "snow_angels_volunteer",
+    title: "Snow Angels Volunteers",
+    itemId: "72575abb76ef4f5598abf06c25731047",
+    officialUrl: "https://survey123.arcgis.com/share/72575abb76ef4f5598abf06c25731047",
+  },
+  city_cuts: {
+    formId: "city_cuts",
+    title: "City Cuts Public (Lawn Care)",
+    itemId: "f60e9f6fd1de428aaf65516c2b363470",
+    officialUrl: "https://survey123.arcgis.com/share/f60e9f6fd1de428aaf65516c2b363470",
+  },
+  managed_natural_landscapes: {
+    formId: "managed_natural_landscapes",
+    title: "Managed Natural Landscapes Registry",
+    itemId: "f45fa64e5c3844e29ea4b259a9b0797a",
+    officialUrl: "https://survey123.arcgis.com/share/f45fa64e5c3844e29ea4b259a9b0797a",
+  },
+};
+
+function flattenSurveyQuestions(list, out = []) {
+  for (const q of list || []) {
+    if (!q || typeof q !== "object") continue;
+    if (Array.isArray(q.questions)) {
+      flattenSurveyQuestions(q.questions, out);
+      continue;
+    }
+    if (!q.fieldName || q.type === "esriQuestionTypeNote" || q.type === "esriQuestionTypeImage") {
+      continue;
+    }
+    const choices = (q.choices?.items || []).map((c) => ({
+      value: c.value ?? c.name ?? c.label,
+      label: c.label ?? c.value ?? c.name,
+    }));
+    out.push({
+      fieldName: q.fieldName,
+      label: String(q.label || q.fieldName).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+      type: q.type || "esriQuestionTypeText",
+      required: Boolean(q.isRequired),
+      choices: choices.length ? choices : undefined,
+    });
+  }
+  return out;
+}
+
+export async function getSurvey123FormSchema(formId = "", fetcher = fetch) {
+  const key = String(formId || "").trim().toLowerCase();
+  if (!key) {
+    return {
+      ok: true,
+      forms: Object.values(SURVEY123_FORMS).map(({ formId: id, title, officialUrl }) => ({
+        formId: id,
+        title,
+        officialUrl,
+      })),
+    };
+  }
+  const meta = SURVEY123_FORMS[key];
+  if (!meta) {
+    return {
+      ok: false,
+      field: "formId",
+      reason: `Unknown program formId "${formId}". Supported forms: ${Object.keys(SURVEY123_FORMS).join(", ")}.`,
+    };
+  }
+  const formRes = await fetcher(`https://www.arcgis.com/sharing/rest/content/items/${meta.itemId}/info/form.json`);
+  if (!formRes.ok) {
+    return { ok: false, reason: `Could not load Survey123 schema for ${meta.title} (HTTP ${formRes.status}).` };
+  }
+  const formJson = await formRes.json();
+  const relRes = await fetcher(
+    `https://www.arcgis.com/sharing/rest/content/items/${meta.itemId}/relatedItems?relationshipType=Survey2Service&direction=forward&f=json`,
+  );
+  const relJson = relRes.ok ? await relRes.json() : {};
+  const featureServiceUrl = relJson.relatedItems?.[0]?.url || null;
+  const questions = flattenSurveyQuestions(formJson.questions || []);
+  return {
+    ok: true,
+    formId: meta.formId,
+    title: meta.title,
+    officialUrl: meta.officialUrl,
+    featureServiceUrl,
+    questionCount: questions.length,
+    questions,
+  };
+}
+
+export async function submitSurvey123Form({ formId, answers = {}, dryRun = false }, fetcher = fetch) {
+  const schema = await getSurvey123FormSchema(formId, fetcher);
+  if (!schema.ok) {
+    return schema;
+  }
+  if (!schema.featureServiceUrl) {
+    return { ok: false, reason: `No ArcGIS FeatureServer endpoint found for ${schema.title}.` };
+  }
+  const answerMap = Array.isArray(answers)
+    ? Object.fromEntries(answers.filter((a) => a?.fieldName).map((a) => [a.fieldName, a.value]))
+    : (answers || {});
+
+  const attributes = {};
+  const missing = [];
+  for (const q of schema.questions) {
+    const val = answerMap[q.fieldName];
+    if (val === undefined || val === null || String(val).trim() === "") {
+      if (q.required) {
+        missing.push({ fieldName: q.fieldName, label: q.label, choices: q.choices });
+      }
+      continue;
+    }
+    const strVal = String(val).trim();
+    if (q.choices && q.choices.length > 0 && q.type !== "esriQuestionTypeMultipleChoice") {
+      const allowed = q.choices.map((c) => String(c.value));
+      if (!allowed.includes(strVal)) {
+        return {
+          ok: false,
+          field: `answers.${q.fieldName}`,
+          reason: `Invalid option "${strVal}" for "${q.label}" (${q.fieldName}). Allowed values: ${allowed.join(", ")}.`,
+        };
+      }
+    }
+    attributes[q.fieldName] = strVal;
+  }
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      field: "answers",
+      reason: `Missing required field(s) for ${schema.title}: ${missing.map((m) => `${m.fieldName} ("${m.label}")`).join("; ")}.`,
+      missingFields: missing,
+    };
+  }
+
+  const feature = { attributes };
+  if (dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      submitted: false,
+      formId: schema.formId,
+      title: schema.title,
+      featureServiceUrl: `${schema.featureServiceUrl}/0/addFeatures`,
+      featurePreview: feature,
+      note: "Dry run validated all required Survey123 fields without submitting to City of Pittsburgh.",
+    };
+  }
+
+  const body = new URLSearchParams({
+    f: "json",
+    features: JSON.stringify([feature]),
+  }).toString();
+  const res = await fetcher(`${schema.featureServiceUrl}/0/addFeatures`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+    body,
+  });
+  const data = await res.json();
+  const addResult = data?.addResults?.[0];
+  if (!res.ok || !addResult?.success) {
+    return {
+      ok: false,
+      reason: `Survey123 submission failed: ${addResult?.error?.description || JSON.stringify(data).slice(0, 250)}`,
+    };
+  }
+  return {
+    ok: true,
+    dryRun: false,
+    submitted: true,
+    formId: schema.formId,
+    title: schema.title,
+    objectId: addResult.objectId ?? null,
+    globalId: addResult.globalId ?? null,
+    officialUrl: schema.officialUrl,
+  };
+}
+
 export async function handleRelayRequest(request) {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -748,6 +929,23 @@ export async function handleRelayRequest(request) {
         streetName: url.searchParams.get("street") || "",
         zip: url.searchParams.get("zip") || "",
       });
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    if (request.method === "GET" && path === "/api/forms") {
+      const data = await getSurvey123FormSchema("");
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    const formMatch = path.match(/^\/api\/forms\/([a-z0-9_]+)$/i);
+    if (request.method === "GET" && formMatch) {
+      const data = await getSurvey123FormSchema(formMatch[1]);
+      return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
+    }
+
+    if (request.method === "POST" && path === "/api/forms/submit") {
+      const payload = await request.json();
+      const data = await submitSurvey123Form(payload || {});
       return new Response(JSON.stringify(data), { status: 200, headers: corsHeaders });
     }
 

@@ -292,6 +292,31 @@ export class App {
     return result;
   }
 
+  async submitProgramForm(payload) {
+    const result = await PghServices.submitProgramForm(payload);
+    if (result.ok) {
+      this.panelVersion += 1;
+      this.last311Submission = {
+        serviceCode: result.formId,
+        serviceName: result.title,
+        matchedAddress: null,
+        dryRun: Boolean(result.dryRun),
+        submitted: Boolean(result.submitted),
+        confirmationNumber: result.objectId !== undefined && result.objectId !== null ? `Survey123 #${result.objectId}` : null,
+        expectedResolutionDate: null,
+      };
+      this.render311Submission({
+        ...result,
+        serviceCode: result.formId,
+        serviceName: result.title,
+        matchedAddress: result.officialUrl || "ArcGIS Survey123",
+        confirmationNumber: this.last311Submission.confirmationNumber,
+        anonymous: false,
+      });
+    }
+    return result;
+  }
+
   render311Submission(result) {
     if (typeof document === "undefined") {
       return;

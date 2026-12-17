@@ -20,6 +20,19 @@ export class AssistantMount {
       confirmLabel: (args) => (args.dryRun ? "Run dry-run validation" : "Submit to Pittsburgh 311"),
       cancelLabel: "Cancel",
     },
+    submit_program_form: {
+      title: (args) => (args.dryRun
+        ? `Validate program form dry run (${args.formId})?`
+        : `Submit real City program form (${args.formId})?`),
+      summary: (args) => {
+        const mode = args.dryRun
+          ? "Dry run (validation only — will NOT submit)"
+          : "LIVE submission to City of Pittsburgh ArcGIS Survey123";
+        return `${mode} · Form: ${args.formId} · Fields: ${(args.answers || []).length}`;
+      },
+      confirmLabel: (args) => (args.dryRun ? "Run dry-run validation" : "Submit to City of Pittsburgh"),
+      cancelLabel: "Cancel",
+    },
   };
 
   static async start() {

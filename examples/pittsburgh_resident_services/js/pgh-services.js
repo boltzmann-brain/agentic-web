@@ -559,4 +559,17 @@ export class PghServices {
     const params = new URLSearchParams({ house, street, zip: resolvedZip || "0" });
     return PghServices._relayFetch(`/api/pghst/locate?${params.toString()}`);
   }
+
+  static async getProgramFormSchema(formId = "") {
+    const clean = encodeURIComponent(String(formId || "").trim().toLowerCase());
+    return PghServices._relayFetch(clean ? `/api/forms/${clean}` : "/api/forms");
+  }
+
+  static async submitProgramForm(payload) {
+    return PghServices._relayFetch("/api/forms/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  }
 }

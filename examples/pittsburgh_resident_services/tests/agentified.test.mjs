@@ -612,3 +612,74 @@ test("311 ticket status lookup, photo upload attachment, and pgh.st pickup day w
   assert.equal(App.page.pendingPhoto, null);
   PghServices.setRelayUrl("");
 });
+
+test("3-agent network stays under CALL_BUDGET and Survey123 program forms gate submission behind confirmation", async () => {
+  const loaded = await PghSiteTest.load();
+  const registry = PghSiteTest.registry();
+  const ctx = PghSiteTest.context(loaded, registry, null);
+  for (const agentName of ["pittsburgh_services_guide", "address_and_gis_specialist", "submissions_specialist"]) {
+    const spec = loaded.network.getAgentSpec(agentName);
+    assert.ok(spec, `Missing agent: ${agentName}`);
+    const table = await buildToolTable(ctx, spec);
+    const budgetChars = (spec.instructions || "").length + JSON.stringify(table.toolSchemas).length;
+    assert.ok(budgetChars <= 16000, `${agentName} exceeded CALL_BUDGET: ${budgetChars}`);
+  }
+
+  let formPostCount = 0;
+  PghServices.setRelayUrl("http://127.0.0.1:8311");
+  PghServices.setFetcher(async (url, init) => {
+    if (url.endsWith("/api/forms/managed_natural_landscapes")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          formId: "managed_natural_landscapes",
+          title: "Managed Natural Landscapes Registry",
+          questions: [{ fieldName: "applicant_first_and_last_name", required: true }],
+        }),
+      };
+    }
+    if (url.endsWith("/api/forms/submit") && init?.method === "POST") {
+      formPostCount += 1;
+      const body = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          dryRun: Boolean(body.dryRun),
+          submitted: !body.dryRun,
+          formId: body.formId,
+          title: "Managed Natural Landscapes Registry",
+          objectId: body.dryRun ? null : 42,
+        }),
+      };
+    }
+    throw new Error(`Unexpected Survey123 relay URL: ${url}`);
+  });
+
+  const schemaRes = await PghSiteTest.runAction(registry, "get_program_form_schema", {
+    formId: "managed_natural_landscapes",
+  });
+  assert.equal(schemaRes.result.ok, true);
+  assert.equal(schemaRes.result.formId, "managed_natural_landscapes");
+
+  const plan = registry.prepare({
+    kind: "action",
+    action: PghSiteTest.ref(registry, "submit_program_form"),
+    arguments: {
+      formId: "managed_natural_landscapes",
+      answers: [{ fieldName: "applicant_first_and_last_name", value: "Jane Resident" }],
+      dryRun: false,
+    },
+  });
+  assert.equal(await registry.execute(plan, async () => false, "decline-form"), null);
+  assert.equal(formPostCount, 0);
+
+  const approved = await registry.execute(plan, async () => true, "approve-form");
+  assert.equal(approved[0].status, "succeeded");
+  assert.equal(approved[0].result.objectId, 42);
+  assert.equal(formPostCount, 1);
+  PghServices.setRelayUrl("");
+});

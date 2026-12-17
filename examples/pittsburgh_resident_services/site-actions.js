@@ -373,6 +373,71 @@ export class SiteActions {
       },
       execute: (args) => PghServices.checkTrashPickupDay(args.address, args.zip || ""),
     });
+
+    actions.register({
+      name: "get_program_form_schema",
+      description: "List supported City of Pittsburgh ArcGIS Survey123 program forms (snow_angels_recipient, snow_angels_volunteer, city_cuts, managed_natural_landscapes) or fetch the live fields, required flags, and allowed choices for one formId via the relay. Changes nothing.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          formId: {
+            type: "string",
+            enum: [
+              "snow_angels_recipient",
+              "snow_angels_volunteer",
+              "city_cuts",
+              "managed_natural_landscapes",
+            ],
+            description: "Omit to list all 4 forms, or pass one formId to fetch its live fields.",
+          },
+        },
+      },
+      execute: (args) => PghServices.getProgramFormSchema(args.formId || ""),
+    });
+
+    actions.register({
+      name: "submit_program_form",
+      description: "Submit a real City of Pittsburgh ArcGIS Survey123 program form (Snow Angels Recipients, Snow Angels Volunteers, City Cuts, or Managed Natural Landscapes Registry) or validate with dryRun: true via the relay. Irreversible when dryRun is false: always prompts the visitor to confirm before sending.",
+      effect: "irreversible",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["formId", "answers"],
+        properties: {
+          formId: {
+            type: "string",
+            enum: [
+              "snow_angels_recipient",
+              "snow_angels_volunteer",
+              "city_cuts",
+              "managed_natural_landscapes",
+            ],
+            description: "Target Survey123 program formId.",
+          },
+          answers: {
+            type: "array",
+            maxItems: 50,
+            description: "List of {fieldName, value} answers from get_program_form_schema.",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["fieldName", "value"],
+              properties: {
+                fieldName: { type: "string", minLength: 1, maxLength: 80 },
+                value: { type: "string", minLength: 1, maxLength: 1000 },
+              },
+            },
+          },
+          dryRun: {
+            type: "boolean",
+            description: "If true, validate required fields without submitting to City of Pittsburgh.",
+          },
+        },
+      },
+      execute: (args) => App.page.submitProgramForm(args),
+    });
   }
 }
 

@@ -86,7 +86,9 @@
       "get_311_service_questions",
       "submit_311_request",
       "check_311_ticket_status",
-      "check_trash_pickup_day"
+      "check_trash_pickup_day",
+      "get_program_form_schema",
+      "submit_program_form"
     ]
   }
 }
